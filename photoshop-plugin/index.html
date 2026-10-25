@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- 1. NHẬN ẢNH -->
+  <section>
+    <h2>1. Nhận ảnh từ máy chụp</h2>
+    <label>Thư mục ảnh chụp (hot folder)</label>
+    <div class="row">
+      <span id="watchPath" class="path">Chưa chọn</span>
+      <button id="pickWatch">Chọn…</button>
+    </div>
+    <div class="row">
+      <button id="toggleWatch" class="primary grow">Bắt đầu theo dõi</button>
+      <button id="captureBtn" title="Gửi lệnh chụp tới phần mềm tether (vd: digiCamControl)">📷 Chụp</button>
+    </div>
+    <div class="row">
+      <button id="openManual" class="grow">Mở ảnh có sẵn…</button>
+    </div>
+  </section>
+
+  <!-- 2. TỈ LỆ + ACTION -->
+  <section>
+    <h2>2. Tỉ lệ &amp; xử lý</h2>
+    <label>Khổ ảnh</label>
+    <select id="sizePreset"></select>
+    <div id="customSize" class="row hidden">
+      <input id="customW" type="number" placeholder="Rộng (mm)">
+      <span>×</span>
+      <input id="customH" type="number" placeholder="Cao (mm)">
+    </div>
+    <div class="row">
+      <label class="inline">DPI</label>
+      <input id="dpi" type="number" value="300" class="small">
+      <label class="inline">Khung</label>
+      <input id="frameScale" type="number" value="100" class="small">
+      <span>%</span>
+    </div>
+
+    <label>Photoshop Action</label>
+    <div class="row">
+      <select id="actionSet" class="grow"></select>
+      <button id="reloadActions" title="Tải lại danh sách action">⟳</button>
+    </div>
+    <select id="actionName"></select>
+
+    <label class="check"><input id="autoProcess" type="checkbox"> Tự động cắt + chạy action khi có ảnh mới</label>
+
+    <div class="row">
+      <button id="frameBtn" class="grow">Đặt khung</button>
+      <button id="processBtn" class="primary grow">Cắt &amp; chạy action</button>
+    </div>
+    <p class="hint">Kéo khung (vùng chọn) tới vị trí mong muốn rồi bấm “Cắt &amp; chạy action”.</p>
+  </section>
+
+  <!-- 3. LƯU + QR -->
+  <section>
+    <h2>3. Lưu &amp; mã QR</h2>
+    <button id="saveBtn" class="primary wide">💾 Lưu, tải lên Drive &amp; tạo QR</button>
+    <div id="result" class="hidden">
+      <img id="qrImg" alt="QR">
+      <div id="photoId" class="id"></div>
+      <div class="row">
+        <button id="showQrBig" class="grow">Phóng to QR</button>
+        <button id="openLink" class="grow">Mở link</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- CÀI ĐẶT -->
+  <section>
+    <h2 id="settingsToggle" class="toggle">⚙ Cài đặt ▾</h2>
+    <div id="settings" class="hidden">
+      <label>URL Google Apps Script (Web App /exec)</label>
+      <input id="scriptUrl" type="text" placeholder="https://script.google.com/macros/s/…/exec">
+      <label>Mẫu link trong QR</label>
+      <input id="qrTemplate" type="text" placeholder="{driveLink}">
+      <p class="hint">{driveLink} = link Drive, {id} = mã ảnh. Ví dụ: https://app-cua-ban/?photoId={id}</p>
+      <label>Thư mục lưu ảnh thành phẩm</label>
+      <div class="row">
+        <span id="outPath" class="path">Chưa chọn (chỉ tải lên Drive)</span>
+        <button id="pickOut">Chọn…</button>
+      </div>
+      <label>URL lệnh chụp (tuỳ chọn)</label>
+      <input id="captureUrl" type="text" placeholder="http://localhost:5513/?CMD=Capture">
+      <label>Chất lượng JPEG (1–12)</label>
+      <input id="jpegQuality" type="number" value="12" class="small">
+      <div class="row">
+        <button id="testConn" class="grow">Kiểm tra kết nối</button>
+        <button id="saveSettings" class="primary grow">Lưu cài đặt</button>
+      </div>
+    </div>
+  </section>
+
+  <div id="status" class="status">Sẵn sàng.</div>
+
+  <dialog id="qrDialog">
+    <div class="dialog-body">
+      <h1 id="qrDialogId"></h1>
+      <img id="qrBig" alt="QR">
+      <p>Quét mã để tải ảnh</p>
+      <button id="closeQr" class="primary">Đóng</button>
+    </div>
+  </dialog>
+
+  <script src="main.js"></script>
+</body>
+</html>
