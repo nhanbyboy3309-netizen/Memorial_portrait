@@ -38,7 +38,21 @@ function idb_err(e) {
 }
 
 // Run fn with ruler units in pixels and no dialogs, restoring the user's preferences afterwards.
+// Work on the image itself, not on a layer mask the user was painting on
+// (some commands fail or act on the mask while it is the target).
+function idb_targetComposite() {
+    try {
+        if (!app.documents.length) return;
+        var d = new ActionDescriptor();
+        var r = new ActionReference();
+        r.putEnumerated(charIDToTypeID('Chnl'), charIDToTypeID('Chnl'), charIDToTypeID('RGB '));
+        d.putReference(charIDToTypeID('null'), r);
+        executeAction(charIDToTypeID('slct'), d, DialogModes.NO);
+    } catch (e) { }
+}
+
 function idb_px(fn) {
+    idb_targetComposite();
     var oldUnits = app.preferences.rulerUnits;
     var oldDlg = app.displayDialogs;
     app.preferences.rulerUnits = Units.PIXELS;
@@ -217,6 +231,9 @@ function idb_replaceBackground(doc, hex) {
     var sd = new ActionDescriptor();
     sd.putBoolean(stringIDToTypeID('sampleAllLayers'), false);
     executeAction(stringIDToTypeID('autoCutout'), sd, DialogModes.NO);
+    // Clean the edge like Select and Mask would: smart radius for hair, a little smoothing and
+    // contrast, and pulled in slightly so the old background colour does not show as a halo.
+    idb_refineEdge(Math.min(doc.width.as('px'), doc.height.as('px')));
 
     // Mask: reveal the selection.
     var md = new ActionDescriptor();
@@ -248,6 +265,45 @@ function idb_replaceBackground(doc, hex) {
 
     doc.activeLayer.move(layer, ElementPlacement.PLACEAFTER);
     doc.activeLayer = layer;
+}
+
+// Select and Mask on the current selection, without the dialog. W: short side of the image (px).
+function idb_refineEdge(W) {
+    try {
+        var d = new ActionDescriptor();
+        var prc = charIDToTypeID('#Prc'), px = charIDToTypeID('#Pxl');
+        d.putUnitDouble(stringIDToTypeID('refineEdgeBorderRadius'), px, Math.max(2, Math.round(W / 350)));
+        d.putUnitDouble(stringIDToTypeID('refineEdgeBorderContrast'), prc, 10);
+        d.putInteger(stringIDToTypeID('refineEdgeSmooth'), 2);
+        d.putUnitDouble(stringIDToTypeID('refineEdgeFeatherRadius'), px, Math.max(0.5, W / 2000));
+        d.putUnitDouble(stringIDToTypeID('refineEdgeChoke'), prc, -15);
+        d.putBoolean(stringIDToTypeID('refineEdgeAutoRadius'), true);
+        d.putBoolean(stringIDToTypeID('refineEdgeDecontaminate'), false);
+        d.putEnumerated(stringIDToTypeID('refineEdgeOutput'), stringIDToTypeID('refineEdgeOutput'),
+            stringIDToTypeID('selectionOutputToSelection'));
+        executeAction(stringIDToTypeID('refineSelectionEdge'), d, DialogModes.NO);
+    } catch (e) { } // keep the plain Select Subject result
+}
+
+// Open Photoshop's Select and Mask workspace on the mask of the cut-out person ("Nguoi"),
+// for the user to fix the edge by hand (Refine Edge Brush on hair). Waits until it is closed.
+function idb_editMask() {
+    try {
+        if (!app.documents.length) return 'ERR:NO_DOC';
+        var doc = app.activeDocument;
+        var layer = idb_findTop(doc, 'Nguoi');
+        if (!layer) return 'ERR:Anh nay chua tach nen bang panel (khong co lop Nguoi).';
+        doc.activeLayer = layer;
+        if (!idb_layerHasMask()) return 'ERR:Lop Nguoi khong co mat na.';
+        idb_targetMask();
+        try {
+            executeAction(stringIDToTypeID('refineSelectionEdge'), undefined, DialogModes.ALL);
+        } catch (e) {
+            if (String(e).indexOf('cancel') < 0 && String(e).indexOf('8007') < 0) throw e;
+        }
+        idb_targetComposite();
+        return idb_json({ ok: true });
+    } catch (e) { return idb_err(e); }
 }
 
 // ----------------------------- LAYERS -----------------------------
@@ -421,12 +477,20 @@ function idb_beautyOn(doc, smooth, blemish) {
 
     if (blemish > 0) {
         // Gentle: small radius, high threshold, so skin texture survives.
-        var r = Math.max(1, Math.round(W / 500 * (0.5 + blemish / 100)));
-        var th = Math.max(4, Math.round(40 - blemish * 0.3));
+        var r = Math.max(1, Math.round(W / 250 * (0.5 + blemish / 100)));
+        var th = Math.max(3, Math.round(30 - blemish * 0.25));
         base.applyDustAndScratches(r, th);
     }
     if (smooth > 0) {
-        // "Invert high pass": removes blotches, keeps fine pores (below the small blur radius).
+        try {
+            // Surface Blur: evens out the skin strongly but keeps edges (nose, jaw line).
+            var sbd = new ActionDescriptor();
+            sbd.putUnitDouble(charIDToTypeID('Rds '), charIDToTypeID('#Pxl'), Math.max(2, Math.round(W / 45 * (0.4 + smooth / 100))));
+            sbd.putInteger(charIDToTypeID('Thsh'), Math.round(8 + smooth * 0.25));
+            doc.activeLayer = base;
+            executeAction(stringIDToTypeID('surfaceBlur'), sbd, DialogModes.NO);
+        } catch (eSb) { }
+        // "Invert high pass" on top: removes the remaining blotches.
         var hp = base.duplicate();
         doc.activeLayer = hp;
         hp.invert();
@@ -434,11 +498,11 @@ function idb_beautyOn(doc, smooth, blemish) {
         var hpR = Math.max(2, W / 70);
         hp.applyHighPass(hpR);
         hp.applyGaussianBlur(Math.max(0.5, hpR / 4));
-        hp.opacity = Math.round(20 + smooth * 0.6);
+        hp.opacity = Math.round(30 + smooth * 0.5);
         base = hp.merge();
     }
     base.name = IDB_SKIN;
-    base.opacity = 80;
+    base.opacity = 100;
 
     // Below the colour layers (doc.layers runs top to bottom: the last colour layer met is the lowest).
     var lowest = null;
@@ -586,6 +650,7 @@ function idb_exportPng(path) {
 function idb_savePsd(path) {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';
+        idb_targetComposite();
         var o = new PhotoshopSaveOptions();
         o.layers = true;
         o.embedColorProfile = true;

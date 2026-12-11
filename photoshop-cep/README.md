@@ -55,6 +55,8 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
 - Mở khoá bằng mật khẩu admin của web app (`adminPassword` trong cấu hình).
 - Chỉnh các thanh trượt, hoặc bấm **Lấy từ ảnh đang chỉnh**, rồi bấm **Lưu thông số**.
 
+**Viền tách nền**: sau Select Subject, panel tự làm mịn viền (bán kính thông minh cho tóc, kéo viền vào một chút để không còn quầng màu nền cũ). Cần sửa thêm thì bấm **🪄 Sửa viền tách nền**: Photoshop mở *Select and Mask* trên mặt nạ lớp *Nguoi*; quét **Refine Edge Brush (R)** dọc viền tóc, chỉnh *Smooth / Shift Edge* nếu cần, rồi bấm OK.
+
 **Làm đẹp da (người dùng tự tô)**:
 - Bấm **🖌 Tạo lớp tô da** (hoặc **✨ Làm đẹp da** trong hộp hỏi sau khi cắt). Panel tạo **một lớp** *Lam dep da* (xoá mụn nhẹ + làm mịn kiểu *High Pass đảo ngược*, giữ lỗ chân lông) có **mặt nạ đen**: ảnh chưa đổi gì cho tới khi tô.
 - Panel tự chọn mặt nạ của lớp, cọ mềm, màu trắng, và hiện thanh **Tô da**:

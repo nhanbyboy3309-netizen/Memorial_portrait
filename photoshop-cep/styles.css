@@ -226,6 +226,12 @@ summary { cursor: pointer; font-weight: bold; padding: 4px 0; user-select: none;
 .qr-big-list.two .qr-big-card img { width: 42vw; }
 .qr-big-card .id { font-size: 15px; font-weight: bold; margin-top: 4px; }
 
+/* Trạng thái luôn thấy được ở đáy panel */
+#status { background-color: #2b2b2b; }
+#status.error { background-color: #5a2a2e; }
+#status.ok { background-color: #23493d; }
+#status { position: sticky; bottom: 0; z-index: 5; box-shadow: 0 -4px 10px rgba(0, 0, 0, 0.35); }
+body.busy #status::before { content: '⏳ '; }
 body.busy button:not(#closeQr), body.busy select, body.busy input { pointer-events: none; opacity: 0.55; }
 
 /* ---------- v4: editing card, admin preset ---------- */

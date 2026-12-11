@@ -92,7 +92,7 @@ const DEFAULTS = {
   beautyBlemish: 50,
   beautyAuto: false,
   brushSize: 0, // 0: theo cỡ ảnh
-  skinStrength: 80,
+  skinStrength: 100,
   colorMode: 'auto',  // 'auto': thông số admin | 'manual': chỉnh tay bằng thanh trượt
   colorPreset: { brightness: 0, contrast: 0, vibrance: 0, saturation: 0, warmth: 0 },
 };
@@ -179,10 +179,20 @@ function qrImageUrl(content, px) {
 }
 
 // Gọi một hàm trong jsx/host.jsx. Tham số đi qua JSON (đường dẫn Windows, tiếng Việt vẫn đúng).
+// Photoshop không trả lời (đang có hộp thoại, đang tô dở...): báo lỗi thay vì treo panel.
+const HOST_TIMEOUT_MS = 180000;
+
 function host(fn, ...args) {
+  return hostT(HOST_TIMEOUT_MS, fn, ...args);
+}
+
+function hostT(timeoutMs, fn, ...args) {
   return new Promise((resolve, reject) => {
     const code = fn + '(' + args.map((a) => JSON.stringify(a === undefined ? null : a)).join(',') + ')';
+    const timer = setTimeout(() => reject(new Error(
+      'Photoshop không phản hồi. Đóng hộp thoại đang mở trong Photoshop (nếu có), nhấn Enter/Esc rồi bấm lại.')), timeoutMs);
     window.__adobe_cep__.evalScript(code, (r) => {
+      clearTimeout(timer);
       if (r === undefined || r === null || r === 'EvalScript error.') {
         return reject(new Error('Photoshop đang bận (đang mở hộp thoại?) hoặc script lỗi.'));
       }
@@ -220,7 +230,7 @@ async function download(url, file) {
 
 // Chạy một bước, khoá các nút trong lúc chạy và báo lỗi lên thanh trạng thái.
 async function run(label, fn) {
-  if (busy) return;
+  if (busy) return setStatus('Đang xử lý việc trước, chờ xong rồi bấm lại…');
   busy = true;
   render();
   try {
@@ -1113,6 +1123,14 @@ async function compareSkin(on) {
   try { await host('idb_skin', { compare: on }); } catch (e) { /* bỏ qua */ }
 }
 
+async function editEdge() {
+  setStatus('Đang mở Select and Mask: quét Refine Edge Brush (R) dọc viền tóc, chỉnh Smooth/Shift Edge nếu cần, xong bấm OK.', 'ok');
+  await run('Không sửa được viền', async () => {
+    await hostT(30 * 60000, 'idb_editMask');
+    setStatus('Đã cập nhật viền tách nền.', 'ok');
+  });
+}
+
 async function spotHeal() {
   try {
     await host('idb_tool', 'spotHealingBrushTool');
@@ -1344,6 +1362,7 @@ function bind() {
   $('beautyAuto').addEventListener('change', () => { settings.beautyAuto = $('beautyAuto').checked; persist(); });
   $('beautyBtn').addEventListener('click', beautyActive);
   $('spotBtn').addEventListener('click', spotHeal);
+  $('edgeBtn').addEventListener('click', editEdge);
 
   document.querySelectorAll('#colorModeSeg button').forEach((b) => b.addEventListener('click', () => {
     settings.colorMode = b.dataset.mode;
