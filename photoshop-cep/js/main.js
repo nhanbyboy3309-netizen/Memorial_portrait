@@ -891,9 +891,9 @@ async function buildSheets() {
 }
 
 async function printActive() {
-  await run('Không mở được hộp thoại In', async () => {
+  await run('Không mở được hộp thoại In (hãy vào File › Print hoặc Ctrl+P)', async () => {
     await host('idb_print');
-    setStatus('Đã mở hộp thoại In của Photoshop: chọn máy in rồi bấm Print.', 'ok');
+    setStatus('Đã mở hộp thoại In. Nếu không thấy, vào File › Print (Ctrl+P) với tờ in đang mở.', 'ok');
   });
 }
 

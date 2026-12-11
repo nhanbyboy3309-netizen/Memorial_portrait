@@ -552,11 +552,19 @@ function idb_buildSheets(o) {
 function idb_print() {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';
+        // Same as File > Print... (Ctrl+P). An empty descriptor sent to the Print event makes
+        // some Photoshop builds fail with "program error", so open it as the menu command.
         try {
-            executeAction(charIDToTypeID('Prnt'), new ActionDescriptor(), DialogModes.ALL);
+            app.runMenuItem(charIDToTypeID('Prnt'));
         } catch (e) {
-            // Cancelling the dialog throws "User cancelled": not an error.
-            if (String(e).indexOf('cancel') < 0 && e.number !== 8007) throw e;
+            var msg = String(e);
+            if (msg.indexOf('cancel') >= 0 || e.number === 8007) return idb_json({ ok: true, cancelled: true });
+            // Older builds: play the Print event without arguments.
+            try {
+                executeAction(charIDToTypeID('Prnt'), undefined, DialogModes.ALL);
+            } catch (e2) {
+                if (String(e2).indexOf('cancel') < 0 && e2.number !== 8007) throw e2;
+            }
         }
         return idb_json({ ok: true });
     } catch (e) { return idb_err(e); }
