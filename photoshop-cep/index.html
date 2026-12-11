@@ -54,7 +54,12 @@
         <label class="check inline-check"><input id="camMirror" type="checkbox" checked> Lật gương</label>
         <label class="check inline-check"><input id="camTimer" type="checkbox"> Đếm 3s</label>
       </div>
-      <button id="camShoot" class="primary wide" disabled>📸 Chụp</button>
+      <div class="row">
+        <button id="camShoot" class="primary grow" disabled>📸 Chụp</button>
+        <button id="camBig" class="grow" title="Mở cửa sổ chụp lớn riêng; chụp xong tự thu gọn">🔍 Khung chụp lớn</button>
+      </div>
+      <label class="check"><input id="bigCamAuto" type="checkbox"> Chọn xong đơn ảnh: tự mở khung chụp lớn</label>
+      <p id="camBigNote" class="hint hidden">Đang chụp ở khung lớn. Chụp xong khung tự thu gọn.</p>
     </div>
 
     <div id="tab-file" class="tabpane hidden">

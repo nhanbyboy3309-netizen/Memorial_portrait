@@ -950,19 +950,17 @@ function idb_buildSheets(o) {
 function idb_print() {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';
-        // Same as File > Print... (Ctrl+P). An empty descriptor sent to the Print event makes
-        // some Photoshop builds fail with "program error", so open it as the menu command.
+        // Same as File > Print... (Ctrl+P), opened as the menu command. When Photoshop reports
+        // the menu item as unavailable (right after building the sheet), report it quietly so the
+        // panel can retry: never fall back to a dialog-mode Print event, which pops up errors.
+        idb_targetComposite();
+        try { app.refresh(); } catch (eR) { }
         try {
             app.runMenuItem(charIDToTypeID('Prnt'));
         } catch (e) {
             var msg = String(e);
             if (msg.indexOf('cancel') >= 0 || e.number === 8007) return idb_json({ ok: true, cancelled: true });
-            // Older builds: play the Print event without arguments.
-            try {
-                executeAction(charIDToTypeID('Prnt'), undefined, DialogModes.ALL);
-            } catch (e2) {
-                if (String(e2).indexOf('cancel') < 0 && e2.number !== 8007) throw e2;
-            }
+            return idb_json({ ok: false, error: msg });
         }
         return idb_json({ ok: true });
     } catch (e) { return idb_err(e); }

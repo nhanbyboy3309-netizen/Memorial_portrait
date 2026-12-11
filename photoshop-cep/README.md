@@ -59,6 +59,8 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
 
 **Viền tách nền**: sau Select Subject, panel tự làm mịn viền (bán kính thông minh cho tóc, kéo viền vào một chút để không còn quầng màu nền cũ). Cần sửa thêm thì bấm **🪄 Sửa viền tách nền**: Photoshop mở *Select and Mask* trên mặt nạ lớp *Nguoi*; quét **Refine Edge Brush (R)** dọc viền tóc, chỉnh *Smooth / Shift Edge* nếu cần, rồi bấm OK.
 
+**Khung chụp lớn (webcam)**: chọn xong đơn ảnh (tích khổ, nền, số lượng) thì panel tự mở **cửa sổ chụp lớn riêng** có khung đúng tỉ lệ khổ lớn nhất và nút **📸 Chụp** to (phím Space). Chụp xong cửa sổ tự đóng, hình nhỏ trong panel chạy lại và ảnh vào Photoshop. Mở tay bằng nút **🔍 Khung chụp lớn**; tắt tự mở bằng ô *Chọn xong đơn ảnh: tự mở khung chụp lớn*. Esc hoặc **✕ Thu gọn** để đóng mà không chụp.
+
 **Làm đẹp da (người dùng tự tô)**:
 - Bấm **🖌 Tạo lớp tô da** (hoặc **✨ Làm đẹp da** trong hộp hỏi sau khi cắt). Panel tạo **một lớp** *Lam dep da* (xoá mụn nhẹ + làm mịn kiểu *High Pass đảo ngược*, giữ lỗ chân lông) có **mặt nạ đen**: ảnh chưa đổi gì cho tới khi tô.
 - Panel tự chọn mặt nạ của lớp, cọ mềm, màu trắng, và hiện thanh **Tô da**:

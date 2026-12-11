@@ -4,6 +4,7 @@
   xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
   <ExtensionList>
     <Extension Id="com.idphotobooth.booth.cep.panel" Version="2.0.0" />
+    <Extension Id="com.idphotobooth.booth.cep.camera" Version="2.0.0" />
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>
@@ -42,6 +43,32 @@
             <Size><Height>820</Height><Width>330</Width></Size>
             <MinSize><Height>400</Height><Width>260</Width></MinSize>
             <MaxSize><Height>3000</Height><Width>2000</Width></MaxSize>
+          </Geometry>
+        </UI>
+      </DispatchInfo>
+    </Extension>
+    <Extension Id="com.idphotobooth.booth.cep.camera">
+      <DispatchInfo>
+        <Resources>
+          <MainPath>./camera.html</MainPath>
+          <CEFCommandLine>
+            <Parameter>--enable-nodejs</Parameter>
+            <Parameter>--mixed-context</Parameter>
+            <Parameter>--allow-file-access-from-files</Parameter>
+            <Parameter>--allow-file-access</Parameter>
+            <Parameter>--disable-web-security</Parameter>
+            <Parameter>--enable-media-stream</Parameter>
+          </CEFCommandLine>
+        </Resources>
+        <Lifecycle>
+          <AutoVisible>true</AutoVisible>
+        </Lifecycle>
+        <UI>
+          <Type>Modeless</Type>
+          <Geometry>
+            <Size><Height>760</Height><Width>1000</Width></Size>
+            <MinSize><Height>400</Height><Width>560</Width></MinSize>
+            <MaxSize><Height>3000</Height><Width>4000</Width></MaxSize>
           </Geometry>
         </UI>
       </DispatchInfo>

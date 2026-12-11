@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <title>ID Booth - Khung chụp</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="camera.css">
+</head>
+<body class="bigcam">
+  <div class="bigcam-top">
+    <b id="bcTitle">Khung chụp</b>
+    <select id="bcDevice"></select>
+    <label class="check inline-check"><input id="bcMirror" type="checkbox"> Lật gương</label>
+    <label class="check inline-check"><input id="bcTimer" type="checkbox"> Đếm 3s</label>
+    <button id="bcClose" title="Thu gọn về panel (Esc)">✕ Thu gọn</button>
+  </div>
+  <div id="bcStage" class="bigcam-stage">
+    <div id="bcBox" class="cam-box">
+      <video id="bcVideo" autoplay playsinline muted></video>
+      <div id="bcFrame" class="cam-frame"><div class="cam-oval"></div></div>
+      <div id="bcCount" class="cam-count hidden"></div>
+      <div id="bcFlash" class="bigcam-flash hidden"></div>
+    </div>
+  </div>
+  <div class="bigcam-bottom">
+    <span id="bcStatus" class="hint">Đang bật camera…</span>
+    <button id="bcShoot" class="primary" disabled>📸 Chụp (Space)</button>
+  </div>
+  <script src="js/camera.js"></script>
+</body>
+</html>

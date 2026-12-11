@@ -88,6 +88,7 @@ const DEFAULTS = {
   camDeviceId: '',
   camMirror: true,
   camTimer: false,
+  bigCamAuto: true,
   beautySmooth: 50,
   beautyBlemish: 50,
   beautyAuto: false,
@@ -310,7 +311,7 @@ function renderOrder() {
     const cb = document.createElement('input');
     cb.type = 'checkbox';
     cb.checked = line.on;
-    cb.addEventListener('change', () => { line.on = cb.checked; persist(); renderOrder(); });
+    cb.addEventListener('change', () => { line.on = cb.checked; persist(); renderOrder(); scheduleBigCam(); });
     chk.appendChild(cb);
     chk.appendChild(document.createTextNode(' ' + SIZES[k].label));
 
@@ -328,6 +329,7 @@ function renderOrder() {
       qty.value = line.qty;
       persist();
       renderSheetInfo();
+      scheduleBigCam();
     });
 
     const b = bgByKey(line.bgKey);
@@ -345,7 +347,7 @@ function renderOrder() {
       sel.appendChild(o);
     });
     sel.value = bgKey(b);
-    sel.addEventListener('change', () => { line.bgKey = sel.value; persist(); renderOrder(); });
+    sel.addEventListener('change', () => { line.bgKey = sel.value; persist(); renderOrder(); scheduleBigCam(); });
 
     row.appendChild(chk);
     row.appendChild(qty);
@@ -590,6 +592,104 @@ async function shootCam() {
   const file = path.join(tmpDir(), 'webcam_' + Date.now() + '.jpg');
   fs.writeFileSync(file, NodeBuffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
   await startSession(file);
+}
+
+// --- Khung chụp lớn: cửa sổ riêng (CEP Modeless), chụp xong tự đóng ---
+const CAM_EXT_ID = 'com.idphotobooth.booth.cep.camera';
+const CAM_EV = {
+  ready: 'com.idbooth.cam.ready',
+  config: 'com.idbooth.cam.config',
+  captured: 'com.idbooth.cam.captured',
+  closed: 'com.idbooth.cam.closed',
+  close: 'com.idbooth.cam.close',
+};
+let bigCamOpen = false;
+
+function cepDispatch(type, data) {
+  const cep = window.__adobe_cep__;
+  if (!cep || !cep.dispatchEvent) return;
+  let appId = '';
+  try { appId = JSON.parse(cep.getHostEnvironment()).appId; } catch (e) { /* bỏ qua */ }
+  cep.dispatchEvent({
+    type, scope: 'APPLICATION', appId,
+    extensionId: cep.getExtensionId ? cep.getExtensionId() : '',
+    data: JSON.stringify(data || {}),
+  });
+}
+
+function cepListen(type, fn) {
+  const cep = window.__adobe_cep__;
+  if (!cep || !cep.addEventListener) return;
+  cep.addEventListener(type, (ev) => {
+    let d = ev && ev.data;
+    if (typeof d === 'string') { try { d = JSON.parse(d); } catch (e) { d = {}; } }
+    fn(d || {});
+  });
+}
+
+function bigCamConfig() {
+  const lines = enabledLines();
+  const big = lines.length ? lines[0] : { size: '3x4' };
+  return {
+    deviceId: settings.camDeviceId,
+    mirror: !!settings.camMirror,
+    timer: !!settings.camTimer,
+    ratio: target(big.size).ratio,
+    label: lines.map((l) => SIZES[l.size].label + ' ×' + l.qty).join(' + '),
+    tmpDir: tmpDir(),
+  };
+}
+
+function renderBigCam() {
+  $('camBigNote').classList.toggle('hidden', !bigCamOpen);
+  $('camBig').textContent = bigCamOpen ? '↻ Đưa khung lớn lên trước' : '🔍 Khung chụp lớn';
+}
+
+function openBigCam() {
+  const cep = window.__adobe_cep__;
+  if (!cep || !cep.requestOpenExtension) return setStatus('Photoshop không mở được cửa sổ chụp lớn.', 'error');
+  if (session && session.phase !== 'done') {
+    return setStatus('Đang làm ảnh cho khách: Hoàn tất xong rồi mới chụp ảnh mới.', 'error');
+  }
+  stopCam(); // một webcam chỉ mở được ở một nơi
+  bigCamOpen = true;
+  renderBigCam();
+  cep.requestOpenExtension(CAM_EXT_ID, '');
+  cepDispatch(CAM_EV.config, bigCamConfig()); // nếu cửa sổ đã mở sẵn
+}
+
+function bigCamBack(d) {
+  bigCamOpen = false;
+  if (d && d.deviceId) settings.camDeviceId = d.deviceId;
+  if (d && d.mirror !== undefined) settings.camMirror = !!d.mirror;
+  if (d && d.timer !== undefined) settings.camTimer = !!d.timer;
+  persist();
+  $('camMirror').checked = !!settings.camMirror;
+  $('camTimer').checked = !!settings.camTimer;
+  renderBigCam();
+}
+
+function initBigCam() {
+  cepListen(CAM_EV.ready, () => { if (bigCamOpen) cepDispatch(CAM_EV.config, bigCamConfig()); });
+  cepListen(CAM_EV.captured, async (d) => {
+    bigCamBack(d);
+    if (settings.tab === 'webcam') startCam(); // thu gọn: hình nhỏ trong panel chạy lại
+    if (d.path) await startSession(d.path);
+  });
+  cepListen(CAM_EV.closed, (d) => {
+    bigCamBack(d);
+    if (settings.tab === 'webcam') startCam();
+  });  renderBigCam();
+}
+
+// Chọn xong đơn (tích khổ / đổi nền / số lượng): tự mở khung chụp lớn.
+let bigCamTimer = null;
+function scheduleBigCam() {
+  clearTimeout(bigCamTimer);
+  if (!settings.bigCamAuto || settings.tab !== 'webcam' || bigCamOpen) return;
+  if (session && session.phase !== 'done') return;
+  if (!enabledLines().length) return;
+  bigCamTimer = setTimeout(openBigCam, 1500);
 }
 
 async function openManual() {
@@ -972,9 +1072,16 @@ async function buildSheets() {
 }
 
 async function printActive() {
-  await run('Không mở được hộp thoại In (hãy vào File › Print hoặc Ctrl+P)', async () => {
-    await host('idb_print');
-    setStatus('Đã mở hộp thoại In. Nếu không thấy, vào File › Print (Ctrl+P) với tờ in đang mở.', 'ok');
+  await run('Không mở được hộp thoại In', async () => {
+    // Photoshop cần một chút để bật lại menu sau khi vừa tạo tờ in.
+    let r = null;
+    for (let i = 0; i < 3; i++) {
+      await new Promise((ok) => setTimeout(ok, 700));
+      r = await host('idb_print');
+      if (r && r.ok) break;
+    }
+    if (r && r.ok) setStatus('Đã mở hộp thoại In.', 'ok');
+    else setStatus('Photoshop chưa cho mở hộp thoại In từ panel: bấm Ctrl+P (File › Print) với tờ in đang mở.', 'error');
   });
 }
 
@@ -1337,6 +1444,10 @@ function bind() {
   $('camMirror').addEventListener('change', () => { settings.camMirror = $('camMirror').checked; persist(); layoutCamFrame(); });
   $('camTimer').addEventListener('change', () => { settings.camTimer = $('camTimer').checked; persist(); });
   $('camShoot').addEventListener('click', shootCam);
+  $('camBig').addEventListener('click', openBigCam);
+  $('bigCamAuto').checked = !!settings.bigCamAuto;
+  $('bigCamAuto').addEventListener('change', () => { settings.bigCamAuto = $('bigCamAuto').checked; persist(); });
+  initBigCam();
   $('openManual').addEventListener('click', openManual);
 
   $('autoProcess').addEventListener('change', () => { settings.autoProcess = $('autoProcess').checked; persist(); });

@@ -74,4 +74,6 @@ xcopy "%SRC%jsx" "%~1\jsx\" /e /i /y /q >nul
 xcopy "%SRC%js" "%~1\js\" /e /i /y /q >nul
 copy /y "%SRC%index.html" "%~1\" >nul
 copy /y "%SRC%styles.css" "%~1\" >nul
+copy /y "%SRC%camera.html" "%~1\" >nul
+copy /y "%SRC%camera.css" "%~1\" >nul
 exit /b 0

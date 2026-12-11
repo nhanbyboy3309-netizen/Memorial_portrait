@@ -1,0 +1,11 @@
+/* Cửa sổ chụp lớn: hình camera chiếm gần hết cửa sổ, nút chụp to ở dưới. */
+body.bigcam { display: flex; flex-direction: column; height: 100vh; margin: 0; padding: 0; overflow: hidden; }
+.bigcam-top, .bigcam-bottom { display: flex; align-items: center; gap: 10px; padding: 8px 12px; flex: 0 0 auto; }
+.bigcam-top select { flex: 1 1 auto; max-width: 320px; }
+.bigcam-top #bcClose { margin-left: auto; }
+.bigcam-stage { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; min-height: 0; padding: 0 12px; }
+.bigcam-stage .cam-box { margin: 0; max-height: 100%; max-width: 100%; width: auto; height: 100%; }
+.bigcam-stage .cam-count { font-size: 160px; }
+.bigcam-bottom { justify-content: space-between; }
+.bigcam-bottom #bcShoot { font-size: 20px; padding: 12px 48px; }
+.bigcam-flash { position: absolute; inset: 0; background: #fff; opacity: 0.85; }
