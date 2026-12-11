@@ -182,3 +182,5 @@ button.wide + button.wide { margin-top: 6px; }
   color: #fff;
   text-shadow: 0 0 12px #000;
 }
+
+.hint.warn { opacity: 1; color: #f5b041; }

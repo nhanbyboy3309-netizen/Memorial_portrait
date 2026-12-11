@@ -575,6 +575,7 @@ function renderBgActions() {
     box.appendChild(row);
   });
   fillActionSelect($('generalAction'), settings.generalAction, '— Không chạy —');
+  $('noActions').classList.toggle('hidden', actionTree.length > 0);
 }
 
 async function loadActions() {
@@ -585,6 +586,8 @@ async function loadActions() {
     setStatus('Không đọc được danh sách action: ' + errMsg(e), 'error');
   }
   renderBgActions();
+  const n = actionTree.reduce((a, x) => a + x.actions.length, 0);
+  if (n) setStatus('Đã tải ' + n + ' action từ Photoshop.', 'ok');
 }
 
 // ----------------------------- 3. CHỈNH ẢNH -----------------------------

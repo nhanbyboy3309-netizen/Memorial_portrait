@@ -70,6 +70,15 @@
   <!-- 3. CHỈNH ẢNH -->
   <section>
     <h2>3. Chỉnh ảnh</h2>
+    <label>Action cho từng màu nền</label>
+    <p id="noActions" class="hint warn hidden">Photoshop chưa có action nào. Mở <b>Window › Actions</b>, ghi hoặc tải action (menu ☰ › Load Actions… chọn file .atn), rồi bấm ⟳ bên dưới.</p>
+    <div id="bgActions"></div>
+    <label class="check"><input id="autoBg" type="checkbox"> Nền chưa gắn action: tự tách nền bằng Select Subject</label>
+
+    <label>Action chỉnh ảnh chung (chạy sau cùng, vd: làm da)</label>
+    <select id="generalAction"></select>
+    <div class="row"><button id="reloadActions" class="grow">⟳ Tải lại danh sách action</button></div>
+
     <label class="check"><input id="autoProcess" type="checkbox"> Tự động: ảnh vào là cắt giữa + chạy action ngay</label>
     <div class="row">
       <button id="frameBtn" class="grow">Đặt khung</button>
@@ -110,15 +119,6 @@
       <div class="row">
         <button id="testConn" class="grow">Kiểm tra &amp; đồng bộ cấu hình</button>
       </div>
-
-      <label>Action theo màu nền</label>
-      <p class="hint">Nền chưa gắn action: panel tự tách nền bằng Select Subject rồi đổ màu (có thể tắt bên dưới).</p>
-      <div id="bgActions"></div>
-      <label class="check"><input id="autoBg" type="checkbox"> Tự tách nền khi nền chưa gắn action</label>
-
-      <label>Action chỉnh ảnh chung (chạy sau cùng)</label>
-      <select id="generalAction"></select>
-      <div class="row"><button id="reloadActions" class="grow">⟳ Tải lại danh sách action</button></div>
 
       <label>Thư mục lưu ảnh &amp; tờ in trên máy (tuỳ chọn)</label>
       <div class="row">
