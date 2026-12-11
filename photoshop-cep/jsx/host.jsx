@@ -410,7 +410,52 @@ function idb_addMask(how) {
 // ----------------------------- COLOUR & LIGHT (adjustment layers) -----------------------------
 
 // v = { brightness -100..100, contrast -50..100, vibrance -100..100, saturation -100..100, warmth -50..50 }
+function idb_cmpsRef() {
+    var r = new ActionReference();
+    r.putEnumerated(charIDToTypeID('Chnl'), charIDToTypeID('Chnl'), charIDToTypeID('Cmps'));
+    return r;
+}
+
+// Order = stacking order when made in one go (later ones end up on top).
 var IDB_COLOR = [
+    { name: 'Mau - Levels', keys: ['levelsBlack', 'levelsWhite', 'levelsGamma'], build: function (v) {
+        // levelsBlack 0..60: input black point; levelsWhite 0..60: input white = 255 - v;
+        // levelsGamma -50..50: gamma 1 + v/100 (above 0 = brighter midtones).
+        var t = new ActionDescriptor();
+        t.putEnumerated(stringIDToTypeID('presetKind'), stringIDToTypeID('presetKindType'), stringIDToTypeID('presetKindCustom'));
+        var a = new ActionDescriptor();
+        a.putReference(charIDToTypeID('Chnl'), idb_cmpsRef());
+        var inp = new ActionList();
+        inp.putInteger(Math.max(0, Math.min(100, Math.round(v.levelsBlack || 0))));
+        inp.putInteger(255 - Math.max(0, Math.min(100, Math.round(v.levelsWhite || 0))));
+        a.putList(charIDToTypeID('Inpt'), inp);
+        a.putDouble(charIDToTypeID('Gmm '), Math.max(0.3, 1 + (v.levelsGamma || 0) / 100));
+        var l = new ActionList();
+        l.putObject(charIDToTypeID('LvlA'), a);
+        t.putList(charIDToTypeID('Adjs'), l);
+        return [charIDToTypeID('Lvls'), t];
+    } },
+    { name: 'Mau - Curves', keys: ['curveMid', 'curveS'], build: function (v) {
+        // curveMid -40..40 lifts / lowers the midtones; curveS -30..30 adds an S (contrast) curve.
+        var m = Math.round(v.curveMid || 0), k = Math.round(v.curveS || 0);
+        var pts = [[0, 0], [64, 64 - k + m * 0.6], [128, 128 + m], [192, 192 + k + m * 0.6], [255, 255]];
+        var t = new ActionDescriptor();
+        t.putEnumerated(stringIDToTypeID('presetKind'), stringIDToTypeID('presetKindType'), stringIDToTypeID('presetKindCustom'));
+        var a = new ActionDescriptor();
+        a.putReference(charIDToTypeID('Chnl'), idb_cmpsRef());
+        var cl = new ActionList();
+        for (var i = 0; i < pts.length; i++) {
+            var p = new ActionDescriptor();
+            p.putDouble(charIDToTypeID('Hrzn'), pts[i][0]);
+            p.putDouble(charIDToTypeID('Vrtc'), Math.max(0, Math.min(255, Math.round(pts[i][1]))));
+            cl.putObject(charIDToTypeID('Pnt '), p);
+        }
+        a.putList(charIDToTypeID('Crv '), cl);
+        var l = new ActionList();
+        l.putObject(charIDToTypeID('CrvA'), a);
+        t.putList(charIDToTypeID('Adjs'), l);
+        return [charIDToTypeID('Crvs'), t];
+    } },
     { name: 'Mau - Sang & tuong phan', keys: ['brightness', 'contrast'], build: function (v) {
         var t = new ActionDescriptor();
         t.putInteger(charIDToTypeID('Brgh'), Math.round(v.brightness || 0));
@@ -437,13 +482,36 @@ var IDB_COLOR = [
         t.putList(charIDToTypeID('HghL'), zero);
         t.putBoolean(charIDToTypeID('PrsL'), true);
         return [charIDToTypeID('ClrB'), t];
+    } },
+    { name: 'Mau - Selective Color', keys: ['scRedC', 'scRedM', 'scRedY', 'scRedK', 'scYelC', 'scYelM', 'scYelY', 'scYelK'], build: function (v) {
+        // Skin tones live in Reds and Yellows (relative method, -100..100 %).
+        var t = new ActionDescriptor();
+        t.putEnumerated(stringIDToTypeID('presetKind'), stringIDToTypeID('presetKindType'), stringIDToTypeID('presetKindCustom'));
+        var l = new ActionList();
+        var rows = [['Rds ', 'scRed'], ['Ylws', 'scYel']];
+        for (var i = 0; i < rows.length; i++) {
+            var p = rows[i][1];
+            var d = new ActionDescriptor();
+            d.putEnumerated(charIDToTypeID('Clrs'), charIDToTypeID('Clrs'), charIDToTypeID(rows[i][0]));
+            d.putUnitDouble(charIDToTypeID('Cyn '), charIDToTypeID('#Prc'), Math.round(v[p + 'C'] || 0));
+            d.putUnitDouble(charIDToTypeID('Mgnt'), charIDToTypeID('#Prc'), Math.round(v[p + 'M'] || 0));
+            d.putUnitDouble(charIDToTypeID('Ylw '), charIDToTypeID('#Prc'), Math.round(v[p + 'Y'] || 0));
+            d.putUnitDouble(charIDToTypeID('Blck'), charIDToTypeID('#Prc'), Math.round(v[p + 'K'] || 0));
+            l.putObject(charIDToTypeID('ClrC'), d);
+        }
+        t.putList(charIDToTypeID('ClrC'), l);
+        t.putEnumerated(charIDToTypeID('Mthd'), charIDToTypeID('CrcM'), charIDToTypeID('Rltv'));
+        return [charIDToTypeID('SlcC'), t];
     } }
 ];
 
 // Create or update the colour adjustment layers at the top of the document.
 // A layer is only created once one of its values is not zero; existing ones are always updated.
+var IDB_COLOR_ERRORS = [];
+
 function idb_colorOn(doc, v) {
     var changed = 0;
+    IDB_COLOR_ERRORS = [];
     var keep = doc.activeLayer;
     for (var i = 0; i < IDB_COLOR.length; i++) {
         var def = IDB_COLOR[i];
@@ -451,20 +519,25 @@ function idb_colorOn(doc, v) {
         for (var k = 0; k < def.keys.length; k++) if (Math.round(v[def.keys[k]] || 0) !== 0) nonZero = true;
         var layer = idb_find(doc, def.name);
         if (!layer && !nonZero) continue;
-        var spec = def.build(v);
-        if (layer) {
-            doc.activeLayer = layer;
-            var sd = new ActionDescriptor();
-            var sr = new ActionReference();
-            sr.putEnumerated(charIDToTypeID('AdjL'), charIDToTypeID('Ordn'), charIDToTypeID('Trgt'));
-            sd.putReference(charIDToTypeID('null'), sr);
-            sd.putObject(charIDToTypeID('T   '), spec[0], spec[1]);
-            executeAction(charIDToTypeID('setd'), sd, DialogModes.NO);
-        } else {
-            idb_activateTopForAdjust(doc);
-            idb_makeAdjust(def.name, spec[0], spec[1]);
+        try {
+            var spec = def.build(v);
+            if (layer) {
+                doc.activeLayer = layer;
+                var sd = new ActionDescriptor();
+                var sr = new ActionReference();
+                sr.putEnumerated(charIDToTypeID('AdjL'), charIDToTypeID('Ordn'), charIDToTypeID('Trgt'));
+                sd.putReference(charIDToTypeID('null'), sr);
+                sd.putObject(charIDToTypeID('T   '), spec[0], spec[1]);
+                executeAction(charIDToTypeID('setd'), sd, DialogModes.NO);
+            } else {
+                idb_activateTopForAdjust(doc);
+                idb_makeAdjust(def.name, spec[0], spec[1]);
+            }
+            changed++;
+        } catch (e) {
+            // One adjustment failing must not stop the others.
+            IDB_COLOR_ERRORS.push(def.name + ': ' + (e.message || e));
         }
-        changed++;
     }
     try { if (keep) doc.activeLayer = keep; } catch (e) { }
     return changed;
@@ -475,7 +548,7 @@ function idb_color(v) {
         if (!app.documents.length) return 'ERR:NO_DOC';
         var doc = app.activeDocument;
         var n = idb_px(function () { return idb_colorOn(doc, v); });
-        return idb_json({ ok: true, layers: n });
+        return idb_json({ ok: true, layers: n, errors: IDB_COLOR_ERRORS });
     } catch (e) { return idb_err(e); }
 }
 
@@ -1015,6 +1088,17 @@ function idb_buildSheets(o) {
 }
 
 // Photoshop's Print dialog for the active document: choose the printer there.
+// Before the panel presses Ctrl+P: nothing modal, the image (not a mask) targeted, screen up to date.
+function idb_prepPrint() {
+    try {
+        if (!app.documents.length) return 'ERR:NO_DOC';
+        try { app.activeDocument.selection.deselect(); } catch (e) { }
+        idb_targetComposite();
+        try { app.refresh(); } catch (e) { }
+        return idb_json({ ok: true, name: app.activeDocument.name });
+    } catch (e) { return idb_err(e); }
+}
+
 function idb_print() {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';

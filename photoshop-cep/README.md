@@ -55,6 +55,10 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
 - Mở khoá bằng mật khẩu admin của web app (`adminPassword` trong cấu hình).
 - Chỉnh các thanh trượt, hoặc bấm **Lấy từ ảnh đang chỉnh**, rồi bấm **Lưu thông số**.
 
+**Levels · Curves · Selective Color có thông số**: mở khung *Levels · Curves · Selective Color* dưới các thanh màu. Levels (điểm đen, điểm trắng, trung tính), Curves (sáng giữa, độ S), Selective Color cho màu da (Đỏ và Vàng: Cyan / Magenta / Vàng / Đen). Admin đặt các thông số này trong ⚙ Cài đặt › Admin như các thanh màu khác; chế độ *Tự động (admin)* áp luôn cả các lớp này.
+
+**Hộp thoại In**: Photoshop không cho panel gọi lệnh In trực tiếp, nên panel đưa cửa sổ Photoshop lên trước và bấm **Ctrl+P** (Mac: ⌘P) thay bạn. Không thấy hộp thoại thì tự bấm Ctrl+P với tờ in đang mở. Trên Mac cần cho phép Photoshop điều khiển máy tính (System Settings › Privacy & Security › Accessibility).
+
 **Chỉnh màu chỉ áp lên người**: khi panel tách nền, lớp *Nguoi*, lớp *Lam dep da* và các lớp chỉnh màu nằm chung nhóm **Chinh nguoi** (chế độ Normal), lớp *Nen* ở ngoài, bên dưới. Vì vậy mọi chỉnh màu trong nhóm chỉ đổi màu người, không đổi màu nền. Nút **Curves / Levels / Selective Color** thêm lớp chỉnh tương ứng vào nhóm; chỉnh tiếp trong bảng *Properties*. Tự thêm lớp chỉnh trong Photoshop thì chọn một lớp trong nhóm trước, để lớp mới nằm trong nhóm.
 
 **Viền tách nền**: sau Select Subject, panel tự làm mịn viền (bán kính thông minh cho tóc, kéo viền vào một chút để không còn quầng màu nền cũ). Cần sửa thêm thì bấm **🪄 Sửa viền tách nền**: Photoshop mở *Select and Mask* trên mặt nạ lớp *Nguoi*; quét **Refine Edge Brush (R)** dọc viền tóc, chỉnh *Smooth / Shift Edge* nếu cần, rồi bấm OK.

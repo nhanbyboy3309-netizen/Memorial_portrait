@@ -99,14 +99,28 @@ const DEFAULTS = {
 };
 
 // Màu & ánh sáng: adjustment layer trong Photoshop (jsx IDB_COLOR).
+// group: thanh trượt cơ bản (không ghi) hoặc nhóm nâng cao (Levels / Curves / Selective Color).
 const COLOR_DEFS = [
   { key: 'brightness', label: 'Sáng', min: -100, max: 100 },
   { key: 'contrast', label: 'Tương phản', min: -50, max: 100 },
   { key: 'vibrance', label: 'Rực màu', min: -100, max: 100 },
   { key: 'saturation', label: 'Bão hoà', min: -100, max: 100 },
   { key: 'warmth', label: 'Ấm / Lạnh', min: -50, max: 50 },
+  { key: 'levelsBlack', label: 'Điểm đen', min: 0, max: 60, group: 'Levels' },
+  { key: 'levelsWhite', label: 'Điểm trắng', min: 0, max: 60, group: 'Levels', tip: 'Kéo lên: vùng sáng sáng hơn' },
+  { key: 'levelsGamma', label: 'Trung tính', min: -50, max: 50, group: 'Levels', tip: 'Gamma: dương = sáng vùng giữa' },
+  { key: 'curveMid', label: 'Sáng giữa', min: -40, max: 40, group: 'Curves', tip: 'Nâng / hạ điểm giữa đường cong' },
+  { key: 'curveS', label: 'Độ S', min: -30, max: 30, group: 'Curves', tip: 'Đường cong chữ S: tăng tương phản mềm' },
+  { key: 'scRedC', label: 'Đỏ: Cyan', min: -100, max: 100, group: 'Selective Color (da)' },
+  { key: 'scRedM', label: 'Đỏ: Magenta', min: -100, max: 100, group: 'Selective Color (da)' },
+  { key: 'scRedY', label: 'Đỏ: Vàng', min: -100, max: 100, group: 'Selective Color (da)' },
+  { key: 'scRedK', label: 'Đỏ: Đen', min: -100, max: 100, group: 'Selective Color (da)' },
+  { key: 'scYelC', label: 'Vàng: Cyan', min: -100, max: 100, group: 'Selective Color (da)' },
+  { key: 'scYelM', label: 'Vàng: Magenta', min: -100, max: 100, group: 'Selective Color (da)' },
+  { key: 'scYelY', label: 'Vàng: Vàng', min: -100, max: 100, group: 'Selective Color (da)' },
+  { key: 'scYelK', label: 'Vàng: Đen', min: -100, max: 100, group: 'Selective Color (da)' },
 ];
-const ZERO_COLOR = { brightness: 0, contrast: 0, vibrance: 0, saturation: 0, warmth: 0 };
+const ZERO_COLOR = Object.fromEntries(COLOR_DEFS.map((d) => [d.key, 0]));
 
 let settings = JSON.parse(JSON.stringify(DEFAULTS));
 let cloud = null;      // cấu hình web app (getConfig)
@@ -1073,27 +1087,83 @@ async function buildSheets() {
   });
 }
 
+// Bấm Ctrl+P (⌘P) giúp người dùng: đưa cửa sổ Photoshop lên trước rồi gửi phím.
+// Photoshop không cho script mở lệnh In khi lệnh được gọi từ panel ("menu item not available").
+function pressPrintKeys() {
+  return new Promise((resolve, reject) => {
+    let cp;
+    try { cp = nodeRequire('child_process'); } catch (e) { return reject(e); }
+    const done = (err) => (err ? reject(err) : resolve());
+    const plat = os.platform();
+    if (plat === 'win32') {
+      const ps = "$p = Get-Process Photoshop -ErrorAction SilentlyContinue | Select-Object -First 1; " +
+        '$w = New-Object -ComObject WScript.Shell; ' +
+        'if ($p) { [void]$w.AppActivate($p.Id) }; Start-Sleep -Milliseconds 500; ' +
+        "$w.SendKeys('^p')";
+      cp.execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-WindowStyle', 'Hidden', '-Command', ps],
+        { windowsHide: true, timeout: 15000 }, done);
+    } else if (plat === 'darwin') {
+      cp.execFile('osascript', [
+        '-e', 'tell application "System Events" to set frontmost of (first process whose name contains "Photoshop") to true',
+        '-e', 'delay 0.4',
+        '-e', 'tell application "System Events" to keystroke "p" using command down',
+      ], { timeout: 15000 }, done);
+    } else reject(new Error('Hệ điều hành không hỗ trợ'));
+  });
+}
+
 async function printActive() {
   await run('Không mở được hộp thoại In', async () => {
-    // Photoshop cần một chút để bật lại menu sau khi vừa tạo tờ in.
-    let r = null;
-    for (let i = 0; i < 3; i++) {
-      await new Promise((ok) => setTimeout(ok, 700));
-      r = await host('idb_print');
-      if (r && r.ok) break;
+    // Tờ in vừa ghép đang mở: cho Photoshop một chút rồi bấm Ctrl+P như người dùng.
+    await host('idb_prepPrint').catch(() => null);
+    // Phím phải tới Photoshop, không tới nút đang được chọn trong panel.
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    await new Promise((ok) => setTimeout(ok, 400));
+    try {
+      await pressPrintKeys();
+      setStatus('Đã bấm Ctrl+P cho Photoshop: chọn máy in rồi bấm Print. Không thấy hộp thoại In thì tự bấm Ctrl+P.', 'ok');
+    } catch (e) {
+      // Không gửi được phím: thử lệnh menu của Photoshop.
+      const r = await host('idb_print').catch(() => null);
+      if (r && r.ok) setStatus('Đã mở hộp thoại In.', 'ok');
+      else setStatus('Không tự mở được hộp thoại In: bấm Ctrl+P (File › Print) với tờ in đang mở.', 'error');
     }
-    if (r && r.ok) setStatus('Đã mở hộp thoại In.', 'ok');
-    else setStatus('Photoshop chưa cho mở hộp thoại In từ panel: bấm Ctrl+P (File › Print) với tờ in đang mở.', 'error');
   });
 }
 
 // ----------------------------- MÀU & ÁNH SÁNG -----------------------------
 
 // Thanh trượt dùng chung cho ảnh đang chỉnh và thông số admin.
+const advOpen = {}; // nhớ khung nâng cao đang mở / đóng theo từng nơi (ảnh / admin)
+
 function buildSliders(box, values, onInput) {
   box.innerHTML = '';
+  let adv = null;
+  let lastGroup = '';
   COLOR_DEFS.forEach((d) => {
+    let parent = box;
+    if (d.group) {
+      if (!adv) {
+        adv = document.createElement('details');
+        adv.className = 'adv-color';
+        adv.open = !!advOpen[box.id] || COLOR_DEFS.some((x) => x.group && values[x.key]);
+        adv.addEventListener('toggle', () => { advOpen[box.id] = adv.open; });
+        const sum = document.createElement('summary');
+        sum.textContent = 'Levels · Curves · Selective Color';
+        adv.appendChild(sum);
+        box.appendChild(adv);
+      }
+      parent = adv;
+      if (d.group !== lastGroup) {
+        const h = document.createElement('div');
+        h.className = 'adv-title';
+        h.textContent = d.group;
+        adv.appendChild(h);
+        lastGroup = d.group;
+      }
+    }
     const row = document.createElement('div');
+    if (d.tip) row.title = d.tip;
     row.className = 'slider-row';
     const name = document.createElement('span');
     name.textContent = d.label;
@@ -1119,7 +1189,7 @@ function buildSliders(box, values, onInput) {
     row.appendChild(name);
     row.appendChild(input);
     row.appendChild(val);
-    box.appendChild(row);
+    parent.appendChild(row);
   });
 }
 
@@ -1150,8 +1220,9 @@ async function applyColorNow() {
   if (colorRunning) { colorPending = true; return; }
   colorRunning = true;
   try {
-    await host('idb_color', session.color);
+    const r = await host('idb_color', session.color);
     if (session.idx === 0) session.bigColor = { ...session.color };
+    if (r && r.errors && r.errors.length) setStatus('Một số lớp màu chưa áp được: ' + r.errors.join('; '), 'error');
   } catch (e) {
     setStatus('Lỗi chỉnh màu: ' + errMsg(e), 'error');
   } finally {
