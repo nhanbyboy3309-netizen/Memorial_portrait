@@ -46,6 +46,8 @@ cùng Apps Script, cùng Sheet, cùng thư mục Drive, cùng dãy mã `IPddmmyy
 
 Gỡ: chạy `uninstall-windows.bat`. macOS: chạy `install-mac.command`.
 
+**Menu Extensions (legacy) vẫn mờ?** Chạy `fix-and-check-windows.bat` (sẽ hỏi quyền admin). File này cài panel vào cả `%APPDATA%\Adobe\CEP\extensions` lẫn `C:\Program Files (x86)\Common Files\Adobe\CEP\extensions`, bật PlayerDebugMode cho CSXS 8–13, bật log CEP và mở báo cáo kiểm tra `idbooth-check.txt` trong Notepad.
+
 ## Cài đặt (⚙)
 
 | Mục | Mặc định |
