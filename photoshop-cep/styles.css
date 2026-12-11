@@ -227,3 +227,12 @@ summary { cursor: pointer; font-weight: bold; padding: 4px 0; user-select: none;
 .qr-big-card .id { font-size: 15px; font-weight: bold; margin-top: 4px; }
 
 body.busy button:not(#closeQr), body.busy select, body.busy input { pointer-events: none; opacity: 0.55; }
+
+/* ---------- v4: editing card, admin preset ---------- */
+.edit-card { margin: 6px 0; padding: 6px 8px 8px; border: 1px solid rgba(20, 115, 230, 0.6); border-radius: 5px; background: rgba(20, 115, 230, 0.08); }
+.card-title { font-weight: bold; margin: 6px 0 4px; }
+.edit-card .card-title:first-child { margin-top: 0; }
+.small-seg button { font-size: 11px; font-weight: normal; padding: 4px; }
+.slider-row span { flex: 0 0 72px; }
+.slider-row b { flex: 0 0 32px; }
+#adminBox { margin-top: 4px; }

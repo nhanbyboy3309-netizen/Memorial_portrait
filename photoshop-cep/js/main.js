@@ -88,10 +88,22 @@ const DEFAULTS = {
   camDeviceId: '',
   camMirror: true,
   camTimer: false,
-  beautySmooth: 40,
+  beautySmooth: 50,
   beautyBlemish: 50,
   beautyAuto: false,
+  colorMode: 'auto',  // 'auto': thông số admin | 'manual': chỉnh tay bằng thanh trượt
+  colorPreset: { brightness: 0, contrast: 0, vibrance: 0, saturation: 0, warmth: 0 },
 };
+
+// Màu & ánh sáng: adjustment layer trong Photoshop (jsx IDB_COLOR).
+const COLOR_DEFS = [
+  { key: 'brightness', label: 'Sáng', min: -100, max: 100 },
+  { key: 'contrast', label: 'Tương phản', min: -50, max: 100 },
+  { key: 'vibrance', label: 'Rực màu', min: -100, max: 100 },
+  { key: 'saturation', label: 'Bão hoà', min: -100, max: 100 },
+  { key: 'warmth', label: 'Ấm / Lạnh', min: -50, max: 50 },
+];
+const ZERO_COLOR = { brightness: 0, contrast: 0, vibrance: 0, saturation: 0, warmth: 0 };
 
 let settings = JSON.parse(JSON.stringify(DEFAULTS));
 let cloud = null;      // cấu hình web app (getConfig)
@@ -694,28 +706,36 @@ async function processCurrent() {
     const isBig = session.idx === 0;
     let o;
     if (isBig) {
-      const beauty = settings.beautyAuto && (settings.beautySmooth || settings.beautyBlemish)
+      // Tự động hoàn toàn không có ai tô da: không tạo lớp làm đẹp da.
+      const beauty = settings.beautyAuto && !settings.autoProcess && (settings.beautySmooth || settings.beautyBlemish)
         ? { smooth: settings.beautySmooth, blemish: settings.beautyBlemish } : null;
+      const color = (settings.colorMode === 'auto' || settings.autoProcess) ? { ...settings.colorPreset } : null;
+      session.color = color ? { ...color } : { ...ZERO_COLOR };
       let general = null;
       if (actionExists(settings.generalAction)) {
         const [set, name] = settings.generalAction.split(SEP);
         general = { set, name };
       }
-      o = { ratio: t.ratio, w: t.w, h: t.h, dpi: DPI, bg: bgOption(line.bgKey), beauty, general };
+      o = { ratio: t.ratio, w: t.w, h: t.h, dpi: DPI, bg: bgOption(line.bgKey), color, beauty, general };
     } else {
+      session.color = { ...ZERO_COLOR }; // ảnh nhỏ cắt từ ảnh lớn đã chỉnh màu: chỉ chỉnh thêm nếu cần
       const same = line.bgKey === session.lines[0].bgKey || bgByKey(line.bgKey).type === 'original';
       o = { ratio: t.ratio, w: t.w, h: t.h, dpi: DPI, bg: same ? { mode: 'none' } : bgOption(line.bgKey), beauty: null, general: null };
     }
     setStatus('Đang xử lý ảnh ' + label(line) + '…');
     const r = await host('idb_process', o);
-    if (isBig && o.beauty && r.ran && r.ran.includes('Lam dep da')) session.beauty = o.beauty;
+    if (isBig) session.bigColor = { ...session.color };
+    if (isBig && o.beauty && r.ran && r.ran.includes('Lop lam dep da')) session.beauty = o.beauty;
     session.phase = 'ask';
     const done = 'Ảnh ' + label(line) + ' đã xử lý' + (r.ran && r.ran.length ? ' (' + r.ran.join(' → ') + ')' : '') + '.';
     setStatus(done, 'ok');
   });
   if (session.phase !== 'ask') return;
-  if (settings.autoProcess) await finishCurrent();
-  else showAsk();
+  if (settings.autoProcess) return finishCurrent();
+  renderColorSliders();
+  // Chế độ chỉnh tay: vào thẳng bước chỉnh, không hỏi.
+  if (session.idx === 0 && settings.colorMode === 'manual') return chooseManual();
+  showAsk();
 }
 
 // Bước tiếp theo sau khi chạy action.
@@ -736,7 +756,7 @@ function chooseManual() {
   hideAsk();
   session.phase = 'manual';
   render();
-  setStatus('Chỉnh tay ảnh ' + label(current()) + ' trong Photoshop, xong bấm ✅ Hoàn tất.', 'ok');
+  setStatus('Chỉnh màu bằng thanh trượt, tô da nếu cần, xong bấm ✅ Hoàn tất ảnh ' + label(current()) + '.', 'ok');
 }
 
 async function recrop() {
@@ -749,6 +769,8 @@ async function recrop() {
   });
 }
 
+function clamp50(v) { return Math.max(-50, Math.min(50, Math.round(v || 0))); }
+
 // PhotoSettings của web app (types.ts), để app mở / in lại ảnh như ảnh chụp trên web.
 function appSettings(line) {
   const b = bgByKey(line.bgKey);
@@ -757,7 +779,13 @@ function appSettings(line) {
     size: line.size,
     background: b.type,
     backgroundHex: b.type === 'original' ? undefined : b.hexColor,
-    beauty: { ...DEFAULT_BEAUTY, smoothSkin: beauty ? beauty.smooth : 0, blemishIntensity: beauty ? beauty.blemish : 0 },
+    beauty: {
+      ...DEFAULT_BEAUTY,
+      smoothSkin: beauty ? beauty.smooth : 0,
+      blemishIntensity: beauty ? beauty.blemish : 0,
+      lighting: clamp50(session && session.bigColor ? session.bigColor.brightness / 2 : 0),
+      contrast: clamp50(session && session.bigColor ? session.bigColor.contrast / 2 : 0),
+    },
     printQuantity: line.qty,
     phoneNumber: cloud && cloud.contactZalo ? cloud.contactZalo : undefined,
     source: 'photoshop-cep',
@@ -897,17 +925,117 @@ async function printActive() {
   });
 }
 
+// ----------------------------- MÀU & ÁNH SÁNG -----------------------------
+
+// Thanh trượt dùng chung cho ảnh đang chỉnh và thông số admin.
+function buildSliders(box, values, onInput) {
+  box.innerHTML = '';
+  COLOR_DEFS.forEach((d) => {
+    const row = document.createElement('div');
+    row.className = 'slider-row';
+    const name = document.createElement('span');
+    name.textContent = d.label;
+    const input = document.createElement('input');
+    input.type = 'range';
+    input.min = d.min;
+    input.max = d.max;
+    input.step = 1;
+    input.value = values[d.key] || 0;
+    const val = document.createElement('b');
+    val.textContent = values[d.key] || 0;
+    input.addEventListener('input', () => {
+      values[d.key] = parseInt(input.value, 10) || 0;
+      val.textContent = values[d.key];
+      onInput();
+    });
+    input.addEventListener('dblclick', () => { // nháy đúp: về 0
+      input.value = 0;
+      values[d.key] = 0;
+      val.textContent = 0;
+      onInput();
+    });
+    row.appendChild(name);
+    row.appendChild(input);
+    row.appendChild(val);
+    box.appendChild(row);
+  });
+}
+
+function renderColorSliders() {
+  if (!session) return;
+  session.color = session.color || { ...ZERO_COLOR };
+  buildSliders($('colorSliders'), session.color, () => {
+    if (session.idx === 0 && settings.colorMode !== 'manual') { settings.colorMode = 'manual'; persist(); renderColorMode(); }
+    applyColorSoon();
+  });
+}
+
+function renderColorMode() {
+  document.querySelectorAll('#colorModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === settings.colorMode));
+}
+
+// Áp giá trị thanh trượt lên Photoshop (gộp các lần kéo liên tiếp, không chạy chồng lệnh).
+let colorTimer = null;
+let colorRunning = false;
+let colorPending = false;
+function applyColorSoon() {
+  clearTimeout(colorTimer);
+  colorTimer = setTimeout(applyColorNow, 180);
+}
+
+async function applyColorNow() {
+  if (!session || !session.color) return;
+  if (colorRunning) { colorPending = true; return; }
+  colorRunning = true;
+  try {
+    await host('idb_color', session.color);
+    if (session.idx === 0) session.bigColor = { ...session.color };
+  } catch (e) {
+    setStatus('Lỗi chỉnh màu: ' + errMsg(e), 'error');
+  } finally {
+    colorRunning = false;
+    if (colorPending) { colorPending = false; applyColorNow(); }
+  }
+}
+
+function setColorValues(v) {
+  if (!session) return;
+  session.color = { ...v };
+  renderColorSliders();
+  applyColorNow();
+}
+
+// --- Admin: thông số tự động ---
+let presetDraft = null;
+
+function adminPassword() { return cloud && cloud.adminPassword ? String(cloud.adminPassword) : ''; }
+
+function unlockAdmin() {
+  const need = adminPassword();
+  if (need && $('adminPass').value !== need) return setStatus('Sai mật khẩu admin.', 'error');
+  $('adminPass').value = '';
+  $('adminLock').classList.add('hidden');
+  $('adminBox').classList.remove('hidden');
+  presetDraft = { ...settings.colorPreset };
+  buildSliders($('presetSliders'), presetDraft, () => {});
+  setStatus(need ? 'Đã mở khoá thông số admin.' : 'Web app chưa đặt mật khẩu admin: phần này đang để mở.', 'ok');
+}
+
+function lockAdmin() {
+  $('adminLock').classList.remove('hidden');
+  $('adminBox').classList.add('hidden');
+  presetDraft = null;
+}
+
 // ----------------------------- LÀM ĐẸP DA -----------------------------
 
 async function beautyActive() {
   await run('Lỗi làm đẹp da', async () => {
-    setStatus('Đang làm đẹp da…');
+    setStatus('Đang tạo lớp làm đẹp da…');
     const r = await host('idb_beauty', settings.beautySmooth, settings.beautyBlemish);
     if (!r.ran) return setStatus('Mịn da và Xoá mụn đang ở 0: không có gì để làm.', 'error');
     if (session && session.idx === 0) session.beauty = { smooth: settings.beautySmooth, blemish: settings.beautyBlemish };
-    setStatus(r.mask === 'skin'
-      ? 'Đã làm đẹp da. Nốt mụn to: bấm 🩹 Chấm mụn.'
-      : 'Không nhận ra vùng da nên đã áp nhẹ lên cả người. Kiểm tra mặt nạ nhóm “Lam dep da”.', 'ok');
+    setStatus('Đã chọn cọ trắng: tô lên vùng da (tránh mắt, chân mày, tóc). Nhấn X để đổi sang đen và xoá chỗ tô lố.', 'ok');
   });
 }
 
@@ -953,6 +1081,11 @@ function render() {
 
   const phase = session ? session.phase : 'none';
   const canFrame = phase === 'frame';
+  const editing = phase === 'ask' || phase === 'manual';
+  $('editCard').classList.toggle('hidden', !editing);
+  $('colorModeSeg').classList.toggle('hidden', !(session && session.idx === 0));
+  $('colorPreset').classList.toggle('hidden', !(session && session.idx === 0));
+  if (editing) renderColorMode();
   $('frameBtn').classList.toggle('hidden', !canFrame);
   $('processBtn').classList.toggle('hidden', !canFrame);
   $('finishBtn').classList.toggle('hidden', !(phase === 'manual' || phase === 'ask' || phase === 'done'));
@@ -1060,6 +1193,7 @@ function initForm() {
   $('beautyBlemish').value = settings.beautyBlemish;
   $('beautyAuto').checked = !!settings.beautyAuto;
   showBeautyValues();
+  renderColorMode();
   renderOrder();
   showPaths();
   selectTab(settings.tab);
@@ -1118,6 +1252,27 @@ function bind() {
   $('beautyBtn').addEventListener('click', beautyActive);
   $('spotBtn').addEventListener('click', spotHeal);
 
+  document.querySelectorAll('#colorModeSeg button').forEach((b) => b.addEventListener('click', () => {
+    settings.colorMode = b.dataset.mode;
+    persist();
+    renderColorMode();
+    if (session && session.idx === 0 && settings.colorMode === 'auto') setColorValues(settings.colorPreset);
+  }));
+  $('colorPreset').addEventListener('click', () => setColorValues(settings.colorPreset));
+  $('colorZero').addEventListener('click', () => setColorValues(ZERO_COLOR));
+  $('adminUnlock').addEventListener('click', unlockAdmin);
+  $('adminPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') unlockAdmin(); });
+  $('presetFromPhoto').addEventListener('click', () => {
+    if (!session || !session.color) return setStatus('Chưa có ảnh nào đang chỉnh.', 'error');
+    presetDraft = { ...(session.bigColor || session.color) };
+    buildSliders($('presetSliders'), presetDraft, () => {});
+  });
+  $('presetSave').addEventListener('click', () => {
+    settings.colorPreset = { ...ZERO_COLOR, ...presetDraft };
+    persist();
+    lockAdmin();
+    setStatus('Đã lưu thông số tự động. Ảnh chụp tiếp theo sẽ dùng thông số này.', 'ok');
+  });
   $('showQrBig').addEventListener('click', showBigQr);
   $('closeQr').addEventListener('click', () => { $('qrDialog').className = 'overlay hidden'; });
   $('sheetBtn').addEventListener('click', buildSheets);
@@ -1142,6 +1297,7 @@ function loadSettings() {
   const saved = loadJson(SETTINGS_KEY, {});
   settings = { ...JSON.parse(JSON.stringify(DEFAULTS)), ...saved };
   settings.bgActions = settings.bgActions || {};
+  settings.colorPreset = { ...ZERO_COLOR, ...(settings.colorPreset || {}) };
   // Bản trước chỉ có 1 khổ (size / quantity / bgKey).
   const lines = JSON.parse(JSON.stringify(DEFAULTS.lines));
   if (saved.lines) SIZE_ORDER.forEach((k) => { if (saved.lines[k]) lines[k] = { ...lines[k], ...saved.lines[k] }; });

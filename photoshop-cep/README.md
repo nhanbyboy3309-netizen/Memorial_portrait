@@ -32,10 +32,29 @@ cùng Apps Script, cùng Sheet, cùng thư mục Drive, cùng dãy mã `IPddmmyy
 
 Sau khi xong phiên, nếu chỉnh thêm một ảnh, bấm **💾 Lưu lại ảnh đang mở** để ghi đè đúng mã cũ, rồi bấm **🧾 Ghép tờ in** để in lại.
 
-**Làm đẹp da (offline)** nằm trong mục *Action & làm đẹp da*:
-- Xoá mụn bằng *Dust & Scratches*. Mịn da bằng *High Pass đảo ngược* (Vivid Light).
-- Chỉ áp vào vùng da: mặt nạ *Color Range › Skin Tones*. Kết quả nằm trong nhóm lớp *Lam dep da*.
-- Nút **🩹 Chấm mụn** chọn Spot Healing Brush để xoá tay nốt mụn to.
+## Chỉnh tay: màu & ánh sáng, làm đẹp da
+
+Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉnh một ảnh.
+
+**Màu & ánh sáng**: các thanh *Sáng, Tương phản, Rực màu, Bão hoà, Ấm/Lạnh*.
+- Kéo thanh nào thì Photoshop cập nhật ngay. Các thay đổi nằm trên adjustment layer `Mau - …`, nên vẫn sửa lại được trong Photoshop.
+- Hai chế độ:
+  - **Tự động (admin)**: khi cắt, panel áp thông số do admin cài, rồi hỏi Hoàn tất hay Chỉnh tay.
+  - **Chỉnh tay**: khi cắt, panel không áp gì mà mở thẳng các thanh trượt để chỉnh.
+- Nháy đúp một thanh để đưa về 0.
+- Nút **↺ Thông số admin** áp lại thông số do admin cài. Nút **0 Ảnh gốc** bỏ hết chỉnh màu.
+- Chế độ *Tự động hoàn toàn* luôn dùng thông số admin.
+
+**Thông số admin** nằm ở ⚙ › *🔒 Thông số tự động (admin)*:
+- Mở khoá bằng mật khẩu admin của web app (`adminPassword` trong cấu hình).
+- Chỉnh các thanh trượt, hoặc bấm **Lấy từ ảnh đang chỉnh**, rồi bấm **Lưu thông số**.
+
+**Làm đẹp da (người dùng tự tô)**:
+- Bấm **🖌 Tạo lớp & tô da**. Panel tạo nhóm *Lam dep da* (*Dust & Scratches* xoá mụn + *High Pass đảo ngược* làm mịn) với **mặt nạ đen**, nên ảnh chưa thay đổi gì. Rồi panel chọn sẵn cọ trắng.
+- Tô trắng lên vùng da bằng cọ mềm. Nhấn **X** để đổi sang đen, xoá chỗ tô lố.
+- Quá mịn thì giảm Opacity của nhóm.
+- Nút **🩹 Chấm mụn** chọn Spot Healing Brush để xoá nốt mụn to.
+- Tích *Tạo sẵn lớp làm đẹp da khi cắt* (trong *Action theo màu nền*) để lớp có sẵn ngay sau khi cắt.
 
 ## Cài trên Windows
 

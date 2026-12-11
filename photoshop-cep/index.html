@@ -72,30 +72,42 @@
       <button id="frameBtn" class="grow">Đặt lại khung</button>
       <button id="processBtn" class="primary grow">✂ Cắt &amp; chạy action</button>
     </div>
+    <!-- Chỉnh tay: hiện khi đang chỉnh một ảnh -->
+    <div id="editCard" class="edit-card hidden">
+      <div class="card-title">🎨 Màu &amp; ánh sáng</div>
+      <div class="seg small-seg" id="colorModeSeg">
+        <button data-mode="auto">Tự động (admin)</button>
+        <button data-mode="manual">Chỉnh tay</button>
+      </div>
+      <div id="colorSliders"></div>
+      <div class="row">
+        <button id="colorPreset" class="grow">↺ Thông số admin</button>
+        <button id="colorZero" class="grow">0 Ảnh gốc</button>
+      </div>
+
+      <div class="card-title">✨ Làm đẹp da (tự tô vùng da)</div>
+      <div class="slider-row"><span>Mịn da</span><input id="beautySmooth" type="range" min="0" max="100" step="5"><b id="beautySmoothVal"></b></div>
+      <div class="slider-row"><span>Xoá mụn</span><input id="beautyBlemish" type="range" min="0" max="100" step="5"><b id="beautyBlemishVal"></b></div>
+      <div class="row">
+        <button id="beautyBtn" class="grow">🖌 Tạo lớp &amp; tô da</button>
+        <button id="spotBtn" class="grow" title="Spot Healing Brush: bấm lên nốt mụn to để xoá">🩹 Chấm mụn</button>
+      </div>
+      <p class="hint">Tô <b>trắng</b> lên vùng da bằng cọ mềm (tránh mắt, chân mày, tóc). Nhấn <b>X</b> để đổi sang đen và xoá chỗ tô lố. Quá mịn: giảm Opacity nhóm “Lam dep da”.</p>
+    </div>
+
     <button id="finishBtn" class="primary wide">✅ Hoàn tất</button>
     <p id="processHint" class="hint">Kéo khung (vùng chọn) tới vị trí đẹp rồi bấm “Cắt &amp; chạy action”.</p>
 
     <details id="editTools">
-      <summary>Action &amp; làm đẹp da</summary>
-
-      <label>Action cho từng màu nền</label>
+      <summary>Action theo màu nền</summary>
       <p id="noActions" class="hint warn hidden">Photoshop chưa có action nào. Mở <b>Window › Actions</b>, ghi hoặc tải action (menu ☰ › Load Actions… chọn file .atn), rồi bấm ⟳ bên dưới.</p>
       <div id="bgActions"></div>
       <label class="check"><input id="autoBg" type="checkbox"> Nền chưa gắn action: tự tách nền bằng Select Subject</label>
 
-      <label>Action chỉnh ảnh chung (chạy sau cùng, vd: làm da)</label>
+      <label>Action chỉnh ảnh chung (chạy sau cùng)</label>
       <select id="generalAction"></select>
       <div class="row"><button id="reloadActions" class="grow">⟳ Tải lại danh sách action</button></div>
-
-      <label>Làm đẹp da (offline, không AI)</label>
-      <div class="slider-row"><span>Mịn da</span><input id="beautySmooth" type="range" min="0" max="100" step="5"><b id="beautySmoothVal"></b></div>
-      <div class="slider-row"><span>Xoá mụn</span><input id="beautyBlemish" type="range" min="0" max="100" step="5"><b id="beautyBlemishVal"></b></div>
-      <label class="check"><input id="beautyAuto" type="checkbox"> Tự làm đẹp da khi bấm “Cắt &amp; chạy action”</label>
-      <div class="row">
-        <button id="beautyBtn" class="grow">✨ Làm đẹp da</button>
-        <button id="spotBtn" class="grow" title="Chọn Spot Healing Brush: bấm lên nốt mụn to để xoá">🩹 Chấm mụn</button>
-      </div>
-      <p class="hint">Kết quả nằm trong nhóm lớp “Lam dep da”: giảm Opacity nếu quá mịn, tô mặt nạ để sửa vùng áp dụng.</p>
+      <label class="check"><input id="beautyAuto" type="checkbox"> Tạo sẵn lớp làm đẹp da khi cắt (để tô ngay)</label>
     </details>
   </section>
 
@@ -121,6 +133,20 @@
       <div class="row">
         <button id="testConn" class="grow">Kiểm tra &amp; đồng bộ cấu hình</button>
       </div>
+      <div class="card-title">🔒 Thông số tự động (admin)</div>
+      <div id="adminLock" class="row">
+        <input id="adminPass" type="password" class="grow" placeholder="Mật khẩu admin (như trên web app)">
+        <button id="adminUnlock">Mở khoá</button>
+      </div>
+      <div id="adminBox" class="hidden">
+        <p class="hint">Chế độ Tự động và chế độ Tự động hoàn toàn dùng các thông số này.</p>
+        <div id="presetSliders"></div>
+        <div class="row">
+          <button id="presetFromPhoto" class="grow">Lấy từ ảnh đang chỉnh</button>
+          <button id="presetSave" class="primary grow">Lưu thông số</button>
+        </div>
+      </div>
+
       <label>Thư mục lưu ảnh &amp; tờ in trên máy (tuỳ chọn)</label>
       <div class="row">
         <span id="outPath" class="path">Chưa chọn</span>
