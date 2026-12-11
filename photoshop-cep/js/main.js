@@ -1,13 +1,16 @@
 // ID Booth — panel CEP cho Photoshop, bản offline (không dùng AI) đi kèm web app
 // ID Photo Booth (https://github.com/nhanbyboy3309-netizen/ID-photobooth).
 //
-// 1. Lấy ảnh: máy ảnh Canon qua thư mục (EOS Utility / digiCamControl), webcam, hoặc ảnh có sẵn.
-// 2. Chọn khổ 3×4 / 4×6 / 5×5, màu nền (lấy từ cấu hình của web app), số lượng in.
-// 3. Cắt đúng tỉ lệ, chạy Action theo màu nền (hoặc tự tách nền bằng Select Subject) và Action
-//    chỉnh ảnh chung; người dùng chỉnh tay tiếp trong Photoshop.
-// 4. Hoàn tất: gửi ảnh lên CÙNG Apps Script với web app (savePhoto) → mã IPddmmyyNNN, ảnh trên
-//    Drive + Sheet, settings đúng định dạng của app → app mở được ảnh, QR giống hệt app.
-// 5. Tạo tờ in 13×18 cm đúng bố cục của app, mở hộp thoại Print để chọn máy in.
+// Một phiên khách:
+// 1. Đơn ảnh: tích nhiều khổ (4×6, 5×5, 3×4), mỗi khổ có số lượng và màu nền riêng.
+// 2. Chụp 1 lần (nguồn đang kết nối tự bật: máy ảnh qua thư mục hoặc webcam).
+// 3. Ảnh LỚN NHẤT làm trước: cắt, chạy Action theo màu nền (hoặc tự tách nền), làm đẹp da,
+//    Action chung → hỏi "Chỉnh tay" hay "Hoàn tất".
+// 4. Hoàn tất → đẩy lên CÙNG Apps Script với web app (savePhoto): mã IPddmmyyNNN riêng cho
+//    từng khổ, settings đúng định dạng app, QR giống hệt app.
+// 5. Ảnh nhỏ hơn được panel tự cắt từ ảnh lớn đã hoàn tất (đổi nền nếu khác màu) → lại hỏi.
+// 6. Xong hết: ghép mọi khổ lên tờ 13×18 (chân tờ có logo + QR của từng ảnh) → mở hộp thoại In.
+// Bật "Tự động" thì chạy thẳng từ đầu tới cuối, không hỏi.
 //
 // Phần thao tác trong Photoshop nằm ở jsx/host.jsx.
 
@@ -24,19 +27,22 @@ const $ = (id) => document.getElementById(id);
 const DEFAULT_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwnM2ElqhavvBSFFm9VqLhve-VzecOyQI0lMJhYSb6NfzYVkuCypetKYlcwDxUAYA_R/exec';
 const DEFAULT_APP_URL = 'https://idphotomoments.ai.studio/';
 
-// types.ts PhotoSize + ManualCropper RATIO_BY_SIZE (kích thước ảnh, mm).
+// types.ts PhotoSize (mm). Thứ tự = thứ tự làm: ảnh lớn trước.
+const SIZE_ORDER = ['4x6', '5x5', '3x4'];
 const SIZES = {
-  '3x4': { w: 30, h: 40, label: '3×4' },
   '4x6': { w: 40, h: 60, label: '4×6' },
   '5x5': { w: 50, h: 50, label: '5×5' },
+  '3x4': { w: 30, h: 40, label: '3×4' },
 };
 
-// PrintPreview.tsx: bố cục tờ 13×18 cm.
+// PrintPreview.tsx: ô ảnh trên tờ 13×18 (4×6 nằm ngang 60×40).
 const LAYOUTS = {
-  '3x4': { cols: 4, rows: 4, photoW_mm: 30, photoH_mm: 40, rotated: false, maxOnSheet: 16 },
-  '5x5': { cols: 2, rows: 3, photoW_mm: 50, photoH_mm: 50, rotated: false, maxOnSheet: 6 },
-  '4x6': { cols: 2, rows: 4, photoW_mm: 60, photoH_mm: 40, rotated: true, maxOnSheet: 8 },
+  '3x4': { cols: 4, cellW_mm: 30, cellH_mm: 40, rotated: false },
+  '5x5': { cols: 2, cellW_mm: 50, cellH_mm: 50, rotated: false },
+  '4x6': { cols: 2, cellW_mm: 60, cellH_mm: 40, rotated: true },
 };
+const SHEET_TOP_MM = 5;
+const SHEET_BOTTOM_MM = 165; // 180 - chân tờ 15 mm
 
 // configService.ts DEFAULT_CONFIG.backgroundConfig, dùng khi chưa đọc được cấu hình từ cloud.
 const DEFAULT_BACKGROUNDS = [
@@ -46,7 +52,7 @@ const DEFAULT_BACKGROUNDS = [
 ];
 const ORIGINAL_BG = { type: 'original', label: 'Giữ nền gốc', hexColor: '' };
 
-// PhotoBooth.tsx: giá trị beauty mặc định (bản offline không chỉnh bằng AI).
+// PhotoBooth.tsx: giá trị beauty mặc định.
 const DEFAULT_BEAUTY = {
   smoothSkin: 0, blemishIntensity: 0, hairVolume: 0, hairStyle: 'original', makeupStyle: 'natural',
   skinToneType: 'natural', skinToneIntensity: 0, lighting: 0, contrast: 0, highlights: 0,
@@ -56,6 +62,7 @@ const DEFAULT_BEAUTY = {
 };
 
 const DPI = 300;
+const DERIVED_ANCHOR = 0.3; // ảnh nhỏ cắt từ ảnh lớn: bỏ 30% phần thừa ở trên, 70% ở dưới (giữ đầu)
 const IMAGE_RE = /\.(jpe?g|png|tiff?)$/i;
 const POLL_MS = 1000;
 const SETTINGS_KEY = 'idbooth.v2.settings';
@@ -66,13 +73,15 @@ const DEFAULTS = {
   scriptUrl: DEFAULT_SCRIPT_URL,
   appUrl: DEFAULT_APP_URL,
   tab: 'camera',
-  size: '3x4',
-  bgKey: 'white',
-  quantity: 4,
+  lines: {
+    '4x6': { on: false, qty: 4, bgKey: 'white' },
+    '5x5': { on: false, qty: 6, bgKey: 'white' },
+    '3x4': { on: true, qty: 4, bgKey: 'white' },
+  },
   autoProcess: false,
   autoBg: true,
   bgActions: {},      // bgKey -> "set\u0001action"
-  generalAction: '',  // "set\u0001action"
+  generalAction: '',
   watchPath: '',
   outPath: '',
   captureUrl: '',
@@ -84,14 +93,18 @@ const DEFAULTS = {
   beautyAuto: false,
 };
 
-let settings = { ...DEFAULTS };
-let cloud = null;            // cấu hình web app đọc từ Apps Script (getConfig)
+let settings = JSON.parse(JSON.stringify(DEFAULTS));
+let cloud = null;      // cấu hình web app (getConfig)
 let actionTree = [];
-// id tài liệu Photoshop -> mã ảnh đã cấp (lưu lại thì ghi đè đúng mã đó). Chỉ giữ trong bộ nhớ:
-// Photoshop đánh lại số tài liệu mỗi lần mở, lưu lâu dài sẽ ghi đè nhầm ảnh của khách khác.
+let busy = false;
+
+// Phiên khách hiện tại.
+// { lines: [{ size, qty, bgKey }], idx, phase: 'frame'|'ask'|'manual'|'saving'|'done',
+//   results: [{ size, qty, bgKey, id, link, path, docId }], bigPath, beauty }
+let session = null;
+// id tài liệu Photoshop -> { sessionIdx, id } để lưu lại ảnh đã chỉnh thêm thì ghi đè đúng mã.
+// Chỉ trong bộ nhớ: Photoshop đánh lại số tài liệu mỗi lần mở.
 const docPhotos = {};
-const docBeauty = {};         // id tài liệu -> { smooth, blemish } đã áp dụng (ghi vào settings.beauty của app)
-let lastPhoto = null;        // { id, path, size, quantity, link }
 
 // ----------------------------- TIỆN ÍCH -----------------------------
 
@@ -121,15 +134,9 @@ function tmpDir() {
   return d;
 }
 
-function size() { return SIZES[settings.size] || SIZES['3x4']; }
-
-function target() {
-  const s = size();
-  return {
-    w: Math.round((s.w / 25.4) * DPI),
-    h: Math.round((s.h / 25.4) * DPI),
-    ratio: s.w / s.h,
-  };
+function target(size) {
+  const s = SIZES[size];
+  return { w: Math.round((s.w / 25.4) * DPI), h: Math.round((s.h / 25.4) * DPI), ratio: s.w / s.h };
 }
 
 function backgrounds() {
@@ -140,18 +147,17 @@ function backgrounds() {
 
 function bgKey(b) { return b.id || (b.type === 'original' ? 'original' : b.type + ':' + (b.hexColor || '').toLowerCase()); }
 
-function currentBg() {
+function bgByKey(key) {
   const list = backgrounds();
-  return list.find((b) => bgKey(b) === settings.bgKey)
-    || list.find((b) => b.type === settings.bgKey) // giá trị mặc định 'white'
-    || list[0];
+  return list.find((b) => bgKey(b) === key) || list.find((b) => b.type === key) || list[0];
 }
 
-function appBaseUrl() {
-  return (settings.appUrl || DEFAULT_APP_URL).trim().split('?')[0];
+function enabledLines() {
+  return SIZE_ORDER.filter((k) => settings.lines[k] && settings.lines[k].on)
+    .map((k) => ({ size: k, qty: settings.lines[k].qty, bgKey: bgKey(bgByKey(settings.lines[k].bgKey)) }));
 }
 
-function photoLink(id) { return appBaseUrl() + '?photoId=' + id; }
+function photoLink(id) { return (settings.appUrl || DEFAULT_APP_URL).trim().split('?')[0] + '?photoId=' + id; }
 
 function qrImageUrl(content, px) {
   return 'https://api.qrserver.com/v1/create-qr-code/?size=' + px + 'x' + px +
@@ -198,6 +204,21 @@ async function download(url, file) {
   return file;
 }
 
+// Chạy một bước, khoá các nút trong lúc chạy và báo lỗi lên thanh trạng thái.
+async function run(label, fn) {
+  if (busy) return;
+  busy = true;
+  render();
+  try {
+    await fn();
+  } catch (e) {
+    setStatus(label + ': ' + errMsg(e), 'error');
+  } finally {
+    busy = false;
+    render();
+  }
+}
+
 // ----------------------------- APPS SCRIPT (cùng backend với web app) -----------------------------
 
 async function callAppsScript(action, payload, timeoutMs) {
@@ -224,8 +245,8 @@ async function callAppsScript(action, payload, timeoutMs) {
   }
 }
 
-function setOnline(ok, text) {
-  $('cloudBadge').textContent = ok ? '● ID Photo Booth' : '● ' + (text || 'offline');
+function setOnline(ok) {
+  $('cloudBadge').textContent = ok ? '● ID Photo Booth' : '● offline';
   $('cloudBadge').className = 'badge ' + (ok ? 'on' : 'off');
 }
 
@@ -236,24 +257,120 @@ async function syncConfig(showStatus) {
       cloud = r.config;
       saveJson(CLOUD_KEY, cloud);
       setOnline(true);
-      renderBackgrounds();
+      renderOrder();
       renderBgActions();
-      if (showStatus) setStatus('Đã kết nối ID Photo Booth, đồng bộ ' + backgrounds().length + ' màu nền.', 'ok');
-      return true;
+      if (showStatus) setStatus('Đã kết nối ID Photo Booth, đồng bộ ' + (backgrounds().length - 1) + ' màu nền.', 'ok');
+      return;
     }
-    // Chưa có cấu hình trên cloud vẫn coi là kết nối được nếu ping OK.
     const p = await callAppsScript('ping');
     setOnline(!!(p && p.success));
     if (showStatus) setStatus(p && p.success ? 'Đã kết nối (chưa có cấu hình trên cloud, dùng nền mặc định).' : 'Apps Script không phản hồi.', p && p.success ? 'ok' : 'error');
-    return !!(p && p.success);
   } catch (e) {
     setOnline(false);
     if (showStatus) setStatus('Không kết nối được ID Photo Booth: ' + errMsg(e), 'error');
-    return false;
   }
 }
 
-// ----------------------------- 1. NGUỒN ẢNH -----------------------------
+// ----------------------------- 1. ĐƠN ẢNH -----------------------------
+
+function renderOrder() {
+  const box = $('orderLines');
+  box.innerHTML = '';
+  SIZE_ORDER.forEach((k) => {
+    const line = settings.lines[k];
+    const row = document.createElement('div');
+    row.className = 'order-line' + (line.on ? ' on' : '');
+
+    const chk = document.createElement('label');
+    chk.className = 'order-size';
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = line.on;
+    cb.addEventListener('change', () => { line.on = cb.checked; persist(); renderOrder(); });
+    chk.appendChild(cb);
+    chk.appendChild(document.createTextNode(' ' + SIZES[k].label));
+
+    const qty = document.createElement('input');
+    qty.type = 'number';
+    qty.min = 1;
+    qty.max = 96;
+    qty.value = line.qty;
+    qty.className = 'qty';
+    qty.title = 'Số lượng ảnh in';
+    qty.disabled = !line.on;
+    qty.addEventListener('change', () => {
+      const n = Math.round(parseFloat(qty.value));
+      line.qty = Math.min(Math.max(isFinite(n) ? n : 1, 1), 96);
+      qty.value = line.qty;
+      persist();
+      renderSheetInfo();
+    });
+
+    const b = bgByKey(line.bgKey);
+    const sw = document.createElement('span');
+    sw.className = 'swatch' + (b.type === 'original' ? ' original' : '');
+    if (b.hexColor) sw.style.backgroundColor = b.hexColor;
+
+    const sel = document.createElement('select');
+    sel.className = 'grow';
+    sel.disabled = !line.on;
+    backgrounds().forEach((bg) => {
+      const o = document.createElement('option');
+      o.value = bgKey(bg);
+      o.textContent = bg.label;
+      sel.appendChild(o);
+    });
+    sel.value = bgKey(b);
+    sel.addEventListener('change', () => { line.bgKey = sel.value; persist(); renderOrder(); });
+
+    row.appendChild(chk);
+    row.appendChild(qty);
+    row.appendChild(sw);
+    row.appendChild(sel);
+    box.appendChild(row);
+  });
+  renderSheetInfo();
+  layoutCamFrame();
+}
+
+// Xếp các khổ thành từng hàng trên tờ 13×18 (ảnh lớn trước), sang tờ mới khi hết chỗ.
+function packSheets(lines) {
+  const sheets = [];
+  let rows = [];
+  let y = SHEET_TOP_MM;
+  lines.forEach((l, item) => {
+    const L = LAYOUTS[l.size];
+    let left = l.qty;
+    while (left > 0) {
+      if (y + L.cellH_mm > SHEET_BOTTOM_MM + 0.01) {
+        sheets.push(rows);
+        rows = [];
+        y = SHEET_TOP_MM;
+      }
+      const count = Math.min(L.cols, left);
+      rows.push({ item, count, y_mm: y });
+      y += L.cellH_mm;
+      left -= count;
+    }
+  });
+  if (rows.length) sheets.push(rows);
+  return sheets;
+}
+
+function renderSheetInfo() {
+  const lines = enabledLines();
+  if (!lines.length) {
+    $('sheetInfo').textContent = 'Chưa chọn khổ nào.';
+    $('sheetInfo').className = 'hint warn';
+    return;
+  }
+  const n = packSheets(lines).length;
+  $('sheetInfo').className = 'hint';
+  $('sheetInfo').textContent = 'Thứ tự làm: ' + lines.map((l) => SIZES[l.size].label + '×' + l.qty).join(' → ') +
+    '  ·  In trên ' + n + ' tờ 13×18';
+}
+
+// ----------------------------- 2. CHỤP ẢNH -----------------------------
 
 function selectTab(tab) {
   settings.tab = tab;
@@ -261,6 +378,7 @@ function selectTab(tab) {
   document.querySelectorAll('#sourceTabs .tab').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
   ['camera', 'webcam', 'file'].forEach((t) => $('tab-' + t).classList.toggle('hidden', t !== tab));
   if (tab !== 'webcam') stopCam();
+  if (tab !== 'camera' && watching) stopWatching(true);
 }
 
 // --- Máy ảnh: theo dõi thư mục ---
@@ -277,12 +395,12 @@ function scanFolder(initial) {
   if (!dir) return;
   let names;
   try { names = fs.readdirSync(dir); } catch (e) {
-    setStatus('Lỗi đọc thư mục: ' + errMsg(e), 'error');
+    setStatus('Lỗi đọc thư mục máy ảnh: ' + errMsg(e), 'error');
     return;
   }
   for (const name of names) {
     if (!IMAGE_RE.test(name) || known.has(name)) continue;
-    if (initial) { known.add(name); continue; } // ảnh có từ trước: bỏ qua
+    if (initial) { known.add(name); continue; }
     let sz = 0;
     try {
       const st = fs.statSync(path.join(dir, name));
@@ -306,22 +424,11 @@ async function runQueue() {
   processingQueue = true;
   try {
     while (queue.length) {
-      const file = queue[0];
-      try {
-        await handleNewPhoto(file);
-        queue.shift();
-        retries = 0;
-      } catch (e) {
-        if (++retries > 15) {
-          queue.shift();
-          retries = 0;
-          setStatus('Bỏ qua ' + path.basename(file) + ': ' + errMsg(e), 'error');
-          continue;
-        }
-        setStatus('Chờ Photoshop rảnh để mở ' + path.basename(file) + '… (' + errMsg(e) + ')', 'error');
-        await new Promise((r) => setTimeout(r, 2000));
-        if (!watching) { queue.length = 0; break; }
-      }
+      if (busy) { await new Promise((r) => setTimeout(r, 500)); continue; }
+      const file = queue.shift();
+      // Chụp liên tiếp nhiều tấm: chỉ lấy tấm mới nhất.
+      if (queue.length) continue;
+      await startSession(file);
     }
   } finally {
     processingQueue = false;
@@ -342,18 +449,18 @@ function startWatching() {
   scanFolder(true);
   watching = true;
   pollTimer = setInterval(() => scanFolder(false), POLL_MS);
-  $('toggleWatch').textContent = 'Dừng nhận ảnh';
+  $('toggleWatch').textContent = '■ Dừng nhận ảnh';
   $('toggleWatch').className = 'active grow';
-  setStatus('Đang chờ ảnh mới từ máy ảnh (' + path.basename(settings.watchPath) + ')…', 'ok');
+  setStatus('Máy ảnh sẵn sàng: chụp là ảnh tự vào Photoshop.', 'ok');
 }
 
-function stopWatching() {
+function stopWatching(silent) {
   watching = false;
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
-  $('toggleWatch').textContent = 'Bắt đầu nhận ảnh';
+  $('toggleWatch').textContent = '▶ Bắt đầu nhận ảnh';
   $('toggleWatch').className = 'primary grow';
-  setStatus('Đã dừng nhận ảnh.');
+  if (!silent) setStatus('Đã dừng nhận ảnh.');
 }
 
 async function triggerCapture() {
@@ -395,24 +502,22 @@ async function listCams() {
 async function startCam() {
   stopCam();
   try {
-    const id = $('camDevice').value;
+    const id = $('camDevice').value || settings.camDeviceId;
     camStream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: {
-        deviceId: id ? { exact: id } : undefined,
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
-      },
+      video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 } },
     });
     const v = $('camVideo');
     v.srcObject = camStream;
     await v.play().catch(() => {});
-    settings.camDeviceId = id;
+    const track = camStream.getVideoTracks()[0];
+    const used = track && track.getSettings ? track.getSettings().deviceId : id;
+    settings.camDeviceId = used || id;
     persist();
     $('camToggle').textContent = 'Tắt';
     $('camShoot').disabled = false;
-    await listCams(); // có quyền rồi mới đọc được tên thiết bị
-    setStatus('Webcam đang bật. Căn mặt vào khung rồi bấm Chụp.', 'ok');
+    await listCams();
+    setStatus('Webcam sẵn sàng: căn mặt vào khung rồi bấm 📸 Chụp.', 'ok');
   } catch (e) {
     setStatus('Không bật được webcam: ' + errMsg(e), 'error');
   }
@@ -426,24 +531,23 @@ function stopCam() {
   $('camShoot').disabled = true;
 }
 
-// Khung tỉ lệ ảnh thẻ vẽ đè lên hình webcam.
+// Khung của khổ lớn nhất trong đơn, vẽ đè lên hình webcam.
 function layoutCamFrame() {
   const v = $('camVideo');
-  const box = $('camBox');
   const vw = v.videoWidth || 16, vh = v.videoHeight || 9;
-  box.style.aspectRatio = vw + ' / ' + vh;
-  const ratio = target().ratio;
-  let fw = 1, fh = (vw / vh) / ratio; // tỉ lệ so với khung hình
+  $('camBox').style.aspectRatio = vw + ' / ' + vh;
+  const lines = enabledLines();
+  const ratio = target(lines.length ? lines[0].size : '3x4').ratio;
+  let fw = 1, fh = (vw / vh) / ratio;
   if (fh > 1) { fh = 1; fw = ratio / (vw / vh); }
-  const f = $('camFrame');
-  f.style.width = (fw * 100) + '%';
-  f.style.height = (fh * 100) + '%';
+  $('camFrame').style.width = (fw * 100) + '%';
+  $('camFrame').style.height = (fh * 100) + '%';
   v.style.transform = settings.camMirror ? 'scaleX(-1)' : '';
 }
 
 async function shootCam() {
   const v = $('camVideo');
-  if (!camStream || !v.videoWidth) return;
+  if (!camStream || !v.videoWidth || busy) return;
   if (settings.camTimer) {
     const c = $('camCount');
     c.classList.remove('hidden');
@@ -461,68 +565,22 @@ async function shootCam() {
   const data = canvas.toDataURL('image/jpeg', 0.95);
   const file = path.join(tmpDir(), 'webcam_' + Date.now() + '.jpg');
   fs.writeFileSync(file, NodeBuffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
-  try {
-    await handleNewPhoto(file);
-  } catch (e) {
-    setStatus('Không mở được ảnh webcam: ' + errMsg(e), 'error');
-  }
+  await startSession(file);
 }
 
 async function openManual() {
   const file = pickImage();
-  if (!file) return;
-  try { await handleNewPhoto(file); } catch (e) { setStatus('Không mở được ảnh: ' + errMsg(e), 'error'); }
+  if (file) await startSession(file);
 }
 
-// ----------------------------- 2. KHỔ, NỀN, SỐ LƯỢNG -----------------------------
-
-function renderSizes() {
-  const seg = $('sizeSeg');
-  seg.innerHTML = '';
-  Object.keys(SIZES).forEach((k) => {
-    const b = document.createElement('button');
-    b.textContent = SIZES[k].label;
-    b.className = k === settings.size ? 'active' : '';
-    b.addEventListener('click', () => {
-      settings.size = k;
-      persist();
-      renderSizes();
-      renderSheetInfo();
-      layoutCamFrame();
-    });
-    seg.appendChild(b);
-  });
-}
-
-function renderBackgrounds() {
-  const box = $('bgList');
-  box.innerHTML = '';
-  const cur = bgKey(currentBg());
-  backgrounds().forEach((b) => {
-    const k = bgKey(b);
-    const el = document.createElement('button');
-    el.className = 'bg-item' + (k === cur ? ' active' : '');
-    el.title = b.label;
-    const sw = document.createElement('span');
-    sw.className = 'swatch' + (b.type === 'original' ? ' original' : '');
-    if (b.hexColor) sw.style.backgroundColor = b.hexColor;
-    const tx = document.createElement('span');
-    tx.textContent = b.label;
-    el.appendChild(sw);
-    el.appendChild(tx);
-    el.addEventListener('click', () => {
-      settings.bgKey = k;
-      persist();
-      renderBackgrounds();
-    });
-    box.appendChild(el);
-  });
-}
-
-function renderSheetInfo() {
-  const L = LAYOUTS[settings.size];
-  const n = Math.max(1, Math.ceil(settings.quantity / L.maxOnSheet));
-  $('sheetInfo').textContent = '→ ' + n + ' tờ 13×18 (' + L.maxOnSheet + ' ảnh/tờ)';
+// Mở panel: bật lại nguồn ảnh đã dùng lần trước.
+async function autoStartSource() {
+  if (settings.tab === 'webcam') {
+    await listCams();
+    await startCam();
+  } else if (settings.tab === 'camera' && settings.watchPath && fs.existsSync(settings.watchPath)) {
+    startWatching();
+  }
 }
 
 // ----------------------------- ACTION -----------------------------
@@ -582,7 +640,7 @@ function renderBgActions() {
   $('noActions').classList.toggle('hidden', actionTree.length > 0);
 }
 
-async function loadActions() {
+async function loadActions(showStatus) {
   try {
     actionTree = (await host('idb_listActions')) || [];
   } catch (e) {
@@ -590,252 +648,377 @@ async function loadActions() {
     setStatus('Không đọc được danh sách action: ' + errMsg(e), 'error');
   }
   renderBgActions();
-  const n = actionTree.reduce((a, x) => a + x.actions.length, 0);
-  if (n) setStatus('Đã tải ' + n + ' action từ Photoshop.', 'ok');
+  if (showStatus) {
+    const n = actionTree.reduce((a, x) => a + x.actions.length, 0);
+    setStatus(n ? 'Đã tải ' + n + ' action từ Photoshop.' : 'Photoshop chưa có action nào.', n ? 'ok' : 'error');
+  }
 }
 
-// ----------------------------- 3. CHỈNH ẢNH -----------------------------
+// Nền của một khổ: action đã gắn, hoặc tự tách nền, hoặc giữ nguyên.
+function bgOption(key) {
+  const b = bgByKey(key);
+  if (b.type === 'original') return { mode: 'none' };
+  const mapped = settings.bgActions[bgKey(b)];
+  if (actionExists(mapped)) {
+    const [set, name] = mapped.split(SEP);
+    return { mode: 'action', set, name };
+  }
+  return settings.autoBg ? { mode: 'auto', hex: b.hexColor } : { mode: 'none' };
+}
 
-function processOptions() {
-  const t = target();
-  const b = currentBg();
-  let bg = { mode: 'none' };
-  if (b.type !== 'original') {
-    const mapped = settings.bgActions[bgKey(b)];
-    if (actionExists(mapped)) {
-      const [set, name] = mapped.split(SEP);
-      bg = { mode: 'action', set, name };
-    } else if (settings.autoBg) {
-      bg = { mode: 'auto', hex: b.hexColor };
+// ----------------------------- PHIÊN KHÁCH -----------------------------
+
+function current() { return session && session.lines[session.idx]; }
+
+function label(line) { return SIZES[line.size].label; }
+
+async function startSession(file) {
+  const lines = enabledLines();
+  if (!lines.length) return setStatus('Chưa chọn khổ ảnh nào ở mục 1. Đơn ảnh.', 'error');
+  hideAsk();
+  session = { lines, idx: 0, phase: 'frame', results: [], bigPath: '', beauty: null };
+  await run('Không mở được ảnh', async () => {
+    setStatus('Đang mở ảnh ' + path.basename(file) + '…');
+    await host('idb_open', file, target(lines[0].size).ratio, 1, 0.5);
+    setStatus('Kéo khung ' + label(lines[0]) + ' tới chỗ đẹp rồi bấm ✂ Cắt & chạy action.', 'ok');
+  });
+  if (session.phase === 'frame' && settings.autoProcess) await processCurrent();
+}
+
+// Cắt + xử lý khổ hiện tại. Ảnh lớn: nền, làm đẹp da, action chung. Ảnh nhỏ: chỉ đổi nền nếu khác.
+async function processCurrent() {
+  const line = current();
+  if (!line) return;
+  await run('Lỗi xử lý', async () => {
+    const t = target(line.size);
+    const isBig = session.idx === 0;
+    let o;
+    if (isBig) {
+      const beauty = settings.beautyAuto && (settings.beautySmooth || settings.beautyBlemish)
+        ? { smooth: settings.beautySmooth, blemish: settings.beautyBlemish } : null;
+      let general = null;
+      if (actionExists(settings.generalAction)) {
+        const [set, name] = settings.generalAction.split(SEP);
+        general = { set, name };
+      }
+      o = { ratio: t.ratio, w: t.w, h: t.h, dpi: DPI, bg: bgOption(line.bgKey), beauty, general };
+    } else {
+      const same = line.bgKey === session.lines[0].bgKey || bgByKey(line.bgKey).type === 'original';
+      o = { ratio: t.ratio, w: t.w, h: t.h, dpi: DPI, bg: same ? { mode: 'none' } : bgOption(line.bgKey), beauty: null, general: null };
     }
-  }
-  let general = null;
-  if (actionExists(settings.generalAction)) {
-    const [set, name] = settings.generalAction.split(SEP);
-    general = { set, name };
-  }
-  const beauty = settings.beautyAuto && (settings.beautySmooth || settings.beautyBlemish)
-    ? { smooth: settings.beautySmooth, blemish: settings.beautyBlemish } : null;
-  return { ratio: t.ratio, w: t.w, h: t.h, dpi: DPI, bg, beauty, general };
+    setStatus('Đang xử lý ảnh ' + label(line) + '…');
+    const r = await host('idb_process', o);
+    if (isBig && o.beauty && r.ran && r.ran.includes('Lam dep da')) session.beauty = o.beauty;
+    session.phase = 'ask';
+    const done = 'Ảnh ' + label(line) + ' đã xử lý' + (r.ran && r.ran.length ? ' (' + r.ran.join(' → ') + ')' : '') + '.';
+    setStatus(done, 'ok');
+  });
+  if (session.phase !== 'ask') return;
+  if (settings.autoProcess) await finishCurrent();
+  else showAsk();
 }
 
-async function rememberBeauty(smooth, blemish) {
-  try {
-    const info = await host('idb_docInfo');
-    if (info && info.hasDoc) docBeauty[info.id] = { smooth, blemish };
-  } catch (e) { /* chỉ để ghi vào settings */ }
+// Bước tiếp theo sau khi chạy action.
+function showAsk() {
+  const line = current();
+  const n = session.lines.length;
+  $('askTitle').textContent = 'Ảnh ' + label(line) + (n > 1 ? ' (' + (session.idx + 1) + '/' + n + ')' : '');
+  $('askText').textContent = session.idx === 0
+    ? 'Đã cắt và chạy action. Xem ảnh trong Photoshop rồi chọn:'
+    : 'Đã tự cắt từ ảnh ' + label(session.lines[0]) + '. Xem ảnh rồi chọn:';
+  $('askRecrop').classList.toggle('hidden', session.idx === 0);
+  $('askDialog').className = 'overlay';
 }
 
-async function runProcess() {
-  const o = processOptions();
-  const r = await host('idb_process', o);
-  if (r && r.ran && r.ran.includes('Lam dep da')) await rememberBeauty(o.beauty.smooth, o.beauty.blemish);
-  const t = target();
-  return 'Đã cắt ' + size().label + ' (' + t.w + '×' + t.h + ' px, ' + DPI + ' DPI)' +
-    (r && r.ran && r.ran.length ? ', đã chạy: ' + r.ran.join(' → ') : '') + '.';
+function hideAsk() { $('askDialog').className = 'overlay hidden'; }
+
+function chooseManual() {
+  hideAsk();
+  session.phase = 'manual';
+  render();
+  setStatus('Chỉnh tay ảnh ' + label(current()) + ' trong Photoshop, xong bấm ✅ Hoàn tất.', 'ok');
 }
 
-async function handleNewPhoto(file) {
-  const name = path.basename(file);
-  setStatus('Đang mở ' + name + '…');
-  await host('idb_open', file, target().ratio, 1);
-  hideResult(); // khách mới
-  if (settings.autoProcess) {
-    setStatus('Đang xử lý ' + name + '…');
-    setStatus((await runProcess()) + ' Chỉnh thêm nếu cần, rồi bấm Hoàn tất.', 'ok');
-  } else {
-    setStatus('Đã mở ' + name + '. Kéo khung tới chỗ đẹp rồi bấm “Cắt & chạy action”.', 'ok');
-  }
+async function recrop() {
+  hideAsk();
+  const line = current();
+  await run('Không mở lại được ảnh', async () => {
+    await host('idb_open', session.bigPath, target(line.size).ratio, 1, DERIVED_ANCHOR);
+    session.phase = 'frame';
+    setStatus('Kéo khung ' + label(line) + ' tới chỗ đẹp rồi bấm ✂ Cắt & chạy action.', 'ok');
+  });
 }
 
-async function processActive() {
-  setStatus('Đang cắt & chạy action…');
-  try {
-    setStatus((await runProcess()) + ' Chỉnh thêm nếu cần, rồi bấm Hoàn tất.', 'ok');
-  } catch (e) {
-    setStatus('Lỗi xử lý: ' + errMsg(e), 'error');
-  }
-}
-
-async function beautyActive() {
-  const btn = $('beautyBtn');
-  btn.disabled = true;
-  setStatus('Đang làm đẹp da…');
-  try {
-    const r = await host('idb_beauty', settings.beautySmooth, settings.beautyBlemish);
-    if (!r.ran) return setStatus('Mịn da và Xoá mụn đang ở 0: không có gì để làm.', 'error');
-    await rememberBeauty(settings.beautySmooth, settings.beautyBlemish);
-    setStatus(r.mask === 'skin'
-      ? 'Đã làm đẹp da (mịn ' + settings.beautySmooth + ', xoá mụn ' + settings.beautyBlemish + '). Nốt mụn to: bấm 🩹 Chấm mụn.'
-      : 'Không nhận ra vùng da nên đã áp nhẹ lên cả người. Kiểm tra mặt nạ nhóm “Lam dep da”.', 'ok');
-  } catch (e) {
-    setStatus('Lỗi làm đẹp da: ' + errMsg(e), 'error');
-  } finally {
-    btn.disabled = false;
-  }
-}
-
-async function spotHeal() {
-  try {
-    await host('idb_tool', 'spotHealingBrushTool');
-    setStatus('Đã chọn Spot Healing Brush: chỉnh cỡ cọ vừa nốt mụn ([ và ]) rồi bấm lên từng nốt. Nhớ chọn lớp trên cùng và tích Sample All Layers.', 'ok');
-  } catch (e) {
-    setStatus('Không chọn được công cụ: ' + errMsg(e), 'error');
-  }
-}
-
-async function frameActive() {
-  try {
-    await host('idb_frame', target().ratio, 1);
-    setStatus('Đã đặt khung ' + size().label + '. Kéo khung rồi bấm “Cắt & chạy action”.', 'ok');
-  } catch (e) {
-    setStatus('Lỗi đặt khung: ' + errMsg(e), 'error');
-  }
-}
-
-// ----------------------------- 4. HOÀN TẤT + ĐỒNG BỘ -----------------------------
-
-// PhotoSettings của web app (types.ts), để app mở / in lại ảnh này như ảnh chụp trên web.
-function appSettings(docId) {
-  const b = currentBg();
-  const applied = docBeauty[docId];
+// PhotoSettings của web app (types.ts), để app mở / in lại ảnh như ảnh chụp trên web.
+function appSettings(line) {
+  const b = bgByKey(line.bgKey);
+  const beauty = session && session.beauty;
   return {
-    size: settings.size,
+    size: line.size,
     background: b.type,
     backgroundHex: b.type === 'original' ? undefined : b.hexColor,
-    beauty: { ...DEFAULT_BEAUTY, smoothSkin: applied ? applied.smooth : 0, blemishIntensity: applied ? applied.blemish : 0 },
-    printQuantity: settings.quantity,
+    beauty: { ...DEFAULT_BEAUTY, smoothSkin: beauty ? beauty.smooth : 0, blemishIntensity: beauty ? beauty.blemish : 0 },
+    printQuantity: line.qty,
     phoneNumber: cloud && cloud.contactZalo ? cloud.contactZalo : undefined,
     source: 'photoshop-cep',
   };
 }
 
-async function finish() {
-  const btn = $('finishBtn');
-  btn.disabled = true;
-  try {
-    const info = await host('idb_docInfo');
-    if (!info || !info.hasDoc) throw new Error('NO_DOC');
-
-    setStatus('Đang xuất ảnh…');
-    const tmp = path.join(tmpDir(), 'export_' + Date.now() + '.png');
-    const ex = await host('idb_exportPng', tmp);
-    const t = target();
-    if (Math.abs(ex.width / ex.height - t.ratio) > 0.02) {
-      throw new Error('Ảnh chưa đúng tỉ lệ ' + size().label + ' (' + ex.width + '×' + ex.height + ' px). Bấm “Cắt & chạy action” trước.');
-    }
-    const buf = fs.readFileSync(tmp);
-
-    // Cùng một ảnh lưu lại lần nữa (sau khi chỉnh thêm) → ghi đè đúng mã cũ, không cấp mã mới.
-    const existingId = docPhotos[info.id];
-    setStatus((existingId ? 'Đang cập nhật ' + existingId : 'Đang lưu lên ID Photo Booth') +
-      '… (' + Math.round(buf.length / 1024) + ' KB)');
-    const r = await callAppsScript('savePhoto', {
-      id: existingId,
-      autoId: !existingId,
-      dataUrl: 'data:image/png;base64,' + buf.toString('base64'),
-      settings: appSettings(info.id),
-      timestamp: Date.now(),
-    }, UPLOAD_TIMEOUT_MS);
-    if (!r || !r.success || !r.id) throw new Error((r && r.error) || 'Lưu thất bại.');
-    setOnline(true);
-
-    const id = String(r.id);
-    docPhotos[info.id] = id;
-
-    const finalPath = path.join(tmpDir(), id + '.png');
-    fs.copyFileSync(tmp, finalPath);
-    try { fs.unlinkSync(tmp); } catch (e) { /* bỏ qua */ }
-    if (settings.outPath) {
-      try { fs.copyFileSync(finalPath, path.join(settings.outPath, id + '.png')); } catch (e) { /* vẫn có trên Drive */ }
-    }
-
-    const link = photoLink(id);
-    lastPhoto = { id, path: finalPath, size: settings.size, quantity: settings.quantity, link };
-    showResult();
-    setStatus('Đã lưu ' + id + ' lên ID Photo Booth (Drive + Sheet). Khách quét QR để xem & tải ảnh.', 'ok');
-    showBigQr();
-  } catch (e) {
-    setStatus('Lỗi khi lưu: ' + errMsg(e), 'error');
-  } finally {
-    btn.disabled = false;
+// Xuất ảnh đang mở, đẩy lên ID Photo Booth. existingId: ghi đè mã cũ thay vì cấp mã mới.
+async function upload(line, existingId) {
+  const info = await host('idb_docInfo');
+  if (!info || !info.hasDoc) throw new Error('NO_DOC');
+  const tmp = path.join(tmpDir(), 'export_' + Date.now() + '.png');
+  setStatus('Đang xuất ảnh ' + label(line) + '…');
+  const ex = await host('idb_exportPng', tmp);
+  const t = target(line.size);
+  if (Math.abs(ex.width / ex.height - t.ratio) > 0.02) {
+    throw new Error('Ảnh đang mở không đúng tỉ lệ ' + label(line) + ' (' + ex.width + '×' + ex.height + ' px). Hãy chọn đúng ảnh trong Photoshop.');
   }
+  const buf = fs.readFileSync(tmp);
+  setStatus((existingId ? 'Đang cập nhật ' + existingId : 'Đang lưu ảnh ' + label(line) + ' lên ID Photo Booth') +
+    '… (' + Math.round(buf.length / 1024) + ' KB)');
+  const r = await callAppsScript('savePhoto', {
+    id: existingId || undefined,
+    autoId: !existingId,
+    dataUrl: 'data:image/png;base64,' + buf.toString('base64'),
+    settings: appSettings(line),
+    timestamp: Date.now(),
+  }, UPLOAD_TIMEOUT_MS);
+  if (!r || !r.success || !r.id) throw new Error((r && r.error) || 'Lưu thất bại.');
+  setOnline(true);
+  const id = String(r.id);
+  const finalPath = path.join(tmpDir(), id + '.png');
+  fs.copyFileSync(tmp, finalPath);
+  try { fs.unlinkSync(tmp); } catch (e) { /* bỏ qua */ }
+  if (settings.outPath) {
+    try { fs.copyFileSync(finalPath, path.join(settings.outPath, id + '.png')); } catch (e) { /* vẫn có trên Drive */ }
+  }
+  return { id, path: finalPath, docId: info.id, link: photoLink(id) };
 }
 
-function showResult() {
-  $('photoId').textContent = lastPhoto.id;
-  $('qrImg').src = qrImageUrl(lastPhoto.link, 360);
-  $('result').className = '';
+async function finishCurrent() {
+  const line = current();
+  if (!line) return;
+  hideAsk();
+  let ok = false;
+  await run('Lỗi khi lưu', async () => {
+    session.phase = 'saving';
+    const u = await upload(line);
+    session.results.push({ size: line.size, qty: line.qty, bgKey: line.bgKey, ...u });
+    docPhotos[u.docId] = { id: u.id, idx: session.results.length - 1 };
+    if (session.idx === 0) session.bigPath = u.path;
+    session.idx++;
+    setStatus('Đã lưu ảnh ' + label(line) + ': ' + u.id + '.', 'ok');
+    ok = true;
+  });
+  if (!ok) {
+    session.phase = 'manual'; // lưu lỗi: sửa xong bấm Hoàn tất lại
+    render();
+    return;
+  }
+  if (session.idx < session.lines.length) await deriveNext();
+  else await completeSession();
 }
 
-function hideResult() {
-  lastPhoto = null;
-  $('result').className = 'hidden';
+// Ảnh nhỏ: panel tự cắt từ ảnh lớn đã hoàn tất.
+async function deriveNext() {
+  const line = current();
+  await run('Không cắt được ảnh ' + label(line), async () => {
+    setStatus('Đang cắt ảnh ' + label(line) + ' từ ảnh ' + label(session.lines[0]) + '…');
+    await host('idb_open', session.bigPath, target(line.size).ratio, 1, DERIVED_ANCHOR);
+    session.phase = 'frame';
+  });
+  if (session.phase === 'frame') await processCurrent();
 }
 
-function showBigQr() {
-  if (!lastPhoto) return;
-  $('qrBig').src = qrImageUrl(lastPhoto.link, 600);
-  $('qrDialogId').textContent = lastPhoto.id;
-  $('qrDialog').className = 'overlay';
+async function completeSession() {
+  session.phase = 'done';
+  render();
+  await buildSheets();
+  showBigQr();
+  if (session.sheetsBuilt) await printActive();
 }
 
-// ----------------------------- 5. IN -----------------------------
+// Bấm Hoàn tất khi phiên đã xong: lưu lại ảnh đang mở (đã chỉnh thêm) đè lên đúng mã cũ.
+async function resaveActive() {
+  await run('Lỗi khi lưu lại', async () => {
+    const info = await host('idb_docInfo');
+    const known = info && info.hasDoc ? docPhotos[info.id] : null;
+    if (!known || !session) throw new Error('Ảnh đang mở không thuộc phiên này. Chụp ảnh mới để bắt đầu.');
+    const res = session.results[known.idx];
+    const u = await upload(res, known.id);
+    Object.assign(res, u);
+    if (known.idx === 0) session.bigPath = u.path;
+    setStatus('Đã cập nhật ' + u.id + ' trên ID Photo Booth. Bấm 🧾 Ghép tờ in để in lại.', 'ok');
+  });
+}
+
+// ----------------------------- IN -----------------------------
 
 async function buildSheets() {
-  const btn = $('sheetBtn');
-  btn.disabled = true;
-  try {
-    if (!lastPhoto) {
-      setStatus('Ảnh chưa được lưu: đang Hoàn tất trước khi tạo tờ in…');
-      await finish();
-      if (!lastPhoto) return;
-    }
-    setStatus('Đang tạo tờ in…');
-    const p = lastPhoto;
+  if (!session || !session.results.length) return setStatus('Chưa có ảnh nào hoàn tất để in.', 'error');
+  await run('Lỗi ghép tờ in', async () => {
+    setStatus('Đang ghép tờ in…');
+    const results = session.results;
     const showQr = !cloud || cloud.printShowQr !== false;
     const showLogo = !cloud || cloud.printShowLogo !== false;
-
-    let qrPath = '';
+    const qrPaths = [];
     if (showQr) {
-      try { qrPath = await download(qrImageUrl(p.link, 300), path.join(tmpDir(), p.id + '_qr.png')); } catch (e) { qrPath = ''; }
+      for (const r of results) {
+        try { qrPaths.push(await download(qrImageUrl(r.link, 300), path.join(tmpDir(), r.id + '_qr.png'))); } catch (e) { /* mất mạng */ }
+      }
     }
     let logoPath = '';
     if (showLogo && cloud && cloud.logoUrl) {
       try { logoPath = await download(cloud.logoUrl, path.join(tmpDir(), 'logo_' + Date.now() + '.png')); } catch (e) { logoPath = ''; }
     }
-
+    const packed = packSheets(results);
+    const base = results[0].id;
     const r = await host('idb_buildSheets', {
-      photoPath: p.path,
-      id: p.id,
-      quantity: p.quantity,
-      layout: LAYOUTS[p.size],
+      items: results.map((x) => ({ photoPath: x.path, ...LAYOUTS[x.size] })),
+      sheets: packed.map((rows, i) => ({ name: base + '_to_in_' + (i + 1), rows })),
+      qrPaths,
       logoPath,
-      qrPath,
       outDir: settings.outPath || '',
     });
-    const n = r.sheets.length;
-    setStatus('Đã tạo ' + n + ' tờ in (' + p.quantity + ' ảnh ' + SIZES[p.size].label + ')' +
-      (settings.outPath ? ', đã lưu vào ' + settings.outPath : '') +
-      (showQr && !qrPath ? '. Không tải được QR (mất mạng?)' : '') +
-      '. Bấm “In…” để chọn máy in' + (n > 1 ? ' (in lần lượt từng tờ).' : '.'), 'ok');
-  } catch (e) {
-    setStatus('Lỗi tạo tờ in: ' + errMsg(e), 'error');
-  } finally {
-    btn.disabled = false;
-  }
+    session.sheetsBuilt = r.sheets.length;
+    const total = results.reduce((a, x) => a + x.qty, 0);
+    setStatus('Đã ghép ' + total + ' ảnh trên ' + r.sheets.length + ' tờ 13×18' +
+      (showQr && qrPaths.length < results.length ? ' (thiếu QR: mất mạng?)' : '') +
+      (r.sheets.length > 1 ? '. In lần lượt từng tờ.' : '.'), 'ok');
+  });
 }
 
 async function printActive() {
-  try {
+  await run('Không mở được hộp thoại In', async () => {
     await host('idb_print');
-    setStatus('Đã mở hộp thoại In của Photoshop.', 'ok');
+    setStatus('Đã mở hộp thoại In của Photoshop: chọn máy in rồi bấm Print.', 'ok');
+  });
+}
+
+// ----------------------------- LÀM ĐẸP DA -----------------------------
+
+async function beautyActive() {
+  await run('Lỗi làm đẹp da', async () => {
+    setStatus('Đang làm đẹp da…');
+    const r = await host('idb_beauty', settings.beautySmooth, settings.beautyBlemish);
+    if (!r.ran) return setStatus('Mịn da và Xoá mụn đang ở 0: không có gì để làm.', 'error');
+    if (session && session.idx === 0) session.beauty = { smooth: settings.beautySmooth, blemish: settings.beautyBlemish };
+    setStatus(r.mask === 'skin'
+      ? 'Đã làm đẹp da. Nốt mụn to: bấm 🩹 Chấm mụn.'
+      : 'Không nhận ra vùng da nên đã áp nhẹ lên cả người. Kiểm tra mặt nạ nhóm “Lam dep da”.', 'ok');
+  });
+}
+
+async function spotHeal() {
+  try {
+    await host('idb_tool', 'spotHealingBrushTool');
+    setStatus('Spot Healing Brush: chỉnh cỡ cọ bằng [ ] rồi bấm lên từng nốt mụn (chọn lớp trên cùng, tích Sample All Layers).', 'ok');
   } catch (e) {
-    setStatus('Không mở được hộp thoại In: ' + errMsg(e), 'error');
+    setStatus('Không chọn được công cụ: ' + errMsg(e), 'error');
   }
 }
 
 // ----------------------------- GIAO DIỆN -----------------------------
+
+const ICONS = { wait: '○', frame: '✂', ask: '?', manual: '✋', saving: '⏳', done: '✅' };
+
+// Vẽ lại tiến trình + bật/tắt nút theo bước hiện tại: mỗi lúc chỉ một nút chính.
+function render() {
+  const prog = $('progress');
+  prog.innerHTML = '';
+  const lines = session ? session.lines : enabledLines();
+  lines.forEach((l, i) => {
+    let st = 'wait';
+    if (session) {
+      if (i < session.results.length) st = 'done';
+      else if (i === session.idx && session.phase !== 'done') st = session.phase;
+    }
+    const b = bgByKey(l.bgKey);
+    const row = document.createElement('div');
+    row.className = 'prog-row ' + st;
+    const res = session && session.results[i];
+    row.innerHTML = '<span class="prog-ico"></span><b></b><span class="swatch"></span><span class="prog-text"></span>';
+    row.children[0].textContent = ICONS[st] || '○';
+    row.children[1].textContent = SIZES[l.size].label + ' ×' + l.qty;
+    row.children[2].style.backgroundColor = b.hexColor || 'transparent';
+    if (b.type === 'original') row.children[2].classList.add('original');
+    row.children[3].textContent = res ? res.id : ({
+      wait: session ? 'chờ' : 'chờ chụp', frame: 'kéo khung', ask: 'chờ chọn', manual: 'đang chỉnh tay', saving: 'đang lưu…',
+    }[st] || '');
+    prog.appendChild(row);
+  });
+  if (!lines.length) prog.innerHTML = '<p class="hint warn">Chọn ít nhất một khổ ở mục 1.</p>';
+
+  const phase = session ? session.phase : 'none';
+  const canFrame = phase === 'frame';
+  $('frameBtn').classList.toggle('hidden', !canFrame);
+  $('processBtn').classList.toggle('hidden', !canFrame);
+  $('finishBtn').classList.toggle('hidden', !(phase === 'manual' || phase === 'ask' || phase === 'done'));
+  $('finishBtn').textContent = phase === 'done' ? '💾 Lưu lại ảnh đang mở (đè mã cũ)' : '✅ Hoàn tất ảnh ' + (current() ? label(current()) : '');
+  $('finishBtn').className = phase === 'done' ? 'wide' : 'primary wide';
+  $('processHint').textContent = {
+    none: 'Chụp ảnh (mục 2) để bắt đầu. Ảnh tự mở trong Photoshop kèm khung đúng tỉ lệ.',
+    frame: 'Kéo khung (vùng chọn) tới chỗ đẹp rồi bấm ✂ Cắt & chạy action.',
+    ask: 'Chọn Chỉnh tay hoặc Hoàn tất.',
+    manual: 'Chỉnh tay trong Photoshop, xong bấm ✅ Hoàn tất.',
+    saving: 'Đang lưu…',
+    done: 'Xong phiên khách. Chụp ảnh mới để làm khách tiếp theo.',
+  }[phase] || '';
+
+  const hasResults = !!(session && session.results.length);
+  $('showQrBig').disabled = !hasResults;
+  $('sheetBtn').disabled = !hasResults;
+  renderResults();
+  document.body.classList.toggle('busy', busy);
+}
+
+function renderResults() {
+  const box = $('results');
+  box.innerHTML = '';
+  if (!session || !session.results.length) {
+    box.innerHTML = '<p class="hint">Mã ảnh và QR sẽ hiện ở đây sau khi hoàn tất.</p>';
+    return;
+  }
+  session.results.forEach((r) => {
+    const card = document.createElement('div');
+    card.className = 'result-card';
+    const img = document.createElement('img');
+    img.src = qrImageUrl(r.link, 240);
+    img.title = 'Mở trên web';
+    img.addEventListener('click', () => openExternal(r.link));
+    const cap = document.createElement('div');
+    cap.className = 'result-cap';
+    cap.textContent = SIZES[r.size].label + ' · ' + r.id;
+    card.appendChild(img);
+    card.appendChild(cap);
+    box.appendChild(card);
+  });
+}
+
+function showBigQr() {
+  if (!session || !session.results.length) return;
+  const list = $('qrBigList');
+  list.innerHTML = '';
+  session.results.forEach((r) => {
+    const card = document.createElement('div');
+    card.className = 'qr-big-card';
+    const h = document.createElement('h1');
+    h.textContent = SIZES[r.size].label;
+    const img = document.createElement('img');
+    img.src = qrImageUrl(r.link, 600);
+    const id = document.createElement('div');
+    id.className = 'id';
+    id.textContent = r.id;
+    card.appendChild(h);
+    card.appendChild(img);
+    card.appendChild(id);
+    list.appendChild(card);
+  });
+  list.classList.toggle('two', session.results.length > 1);
+  $('qrDialog').className = 'overlay';
+}
 
 function applyTheme() {
   try {
@@ -862,8 +1045,6 @@ function readSettingsForm() {
   settings.scriptUrl = $('scriptUrl').value.trim() || DEFAULT_SCRIPT_URL;
   settings.appUrl = $('appUrl').value.trim() || DEFAULT_APP_URL;
   settings.captureUrl = $('captureUrl').value.trim();
-  settings.autoBg = $('autoBg').checked;
-  settings.generalAction = $('generalAction').value;
   persist();
 }
 
@@ -873,54 +1054,61 @@ function initForm() {
   $('captureUrl').value = settings.captureUrl;
   $('autoBg').checked = !!settings.autoBg;
   $('autoProcess').checked = !!settings.autoProcess;
-  $('quantity').value = settings.quantity;
   $('camMirror').checked = !!settings.camMirror;
   $('camTimer').checked = !!settings.camTimer;
   $('beautySmooth').value = settings.beautySmooth;
   $('beautyBlemish').value = settings.beautyBlemish;
   $('beautyAuto').checked = !!settings.beautyAuto;
   showBeautyValues();
-  renderSizes();
-  renderBackgrounds();
-  renderSheetInfo();
+  renderOrder();
   showPaths();
   selectTab(settings.tab);
+  render();
 }
 
 function bind() {
-  document.querySelectorAll('#sourceTabs .tab').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#sourceTabs .tab').forEach((b) => b.addEventListener('click', async () => {
     selectTab(b.dataset.tab);
-    if (b.dataset.tab === 'webcam') listCams();
+    if (b.dataset.tab === 'webcam') { await listCams(); await startCam(); }
+    if (b.dataset.tab === 'camera' && settings.watchPath && !watching) startWatching();
   }));
 
   $('pickWatch').addEventListener('click', () => {
     const p = pickFolder('Chọn thư mục máy ảnh lưu ảnh', settings.watchPath);
     if (!p) return;
-    if (watching) stopWatching();
+    if (watching) stopWatching(true);
     settings.watchPath = p;
     persist();
     showPaths();
+    startWatching();
   });
   $('toggleWatch').addEventListener('click', () => (watching ? stopWatching() : startWatching()));
   $('captureBtn').addEventListener('click', triggerCapture);
 
   $('camToggle').addEventListener('click', () => (camStream ? stopCam() : startCam()));
-  $('camDevice').addEventListener('change', () => { if (camStream) startCam(); });
+  $('camDevice').addEventListener('change', () => { settings.camDeviceId = $('camDevice').value; if (camStream) startCam(); });
   $('camVideo').addEventListener('loadedmetadata', layoutCamFrame);
   $('camMirror').addEventListener('change', () => { settings.camMirror = $('camMirror').checked; persist(); layoutCamFrame(); });
   $('camTimer').addEventListener('change', () => { settings.camTimer = $('camTimer').checked; persist(); });
   $('camShoot').addEventListener('click', shootCam);
   $('openManual').addEventListener('click', openManual);
 
-  $('quantity').addEventListener('change', () => {
-    const n = Math.round(parseFloat($('quantity').value));
-    settings.quantity = Math.min(Math.max(isFinite(n) ? n : 4, 1), 96);
-    $('quantity').value = settings.quantity;
-    persist();
-    renderSheetInfo();
-  });
   $('autoProcess').addEventListener('change', () => { settings.autoProcess = $('autoProcess').checked; persist(); });
-  $('frameBtn').addEventListener('click', frameActive);
+  $('frameBtn').addEventListener('click', () => run('Lỗi đặt khung', async () => {
+    const line = current();
+    if (!line) return;
+    await host('idb_frame', target(line.size).ratio, 1, session.idx === 0 ? 0.5 : DERIVED_ANCHOR);
+  }));
+  $('processBtn').addEventListener('click', processCurrent);
+  $('finishBtn').addEventListener('click', () => (session && session.phase === 'done' ? resaveActive() : finishCurrent()));
+
+  $('askFinish').addEventListener('click', finishCurrent);
+  $('askManual').addEventListener('click', chooseManual);
+  $('askRecrop').addEventListener('click', recrop);
+
+  $('autoBg').addEventListener('change', () => { settings.autoBg = $('autoBg').checked; persist(); });
+  $('generalAction').addEventListener('change', () => { settings.generalAction = $('generalAction').value; persist(); });
+  $('reloadActions').addEventListener('click', () => loadActions(true));
   ['beautySmooth', 'beautyBlemish'].forEach((id) => $(id).addEventListener('input', () => {
     settings[id] = parseInt($(id).value, 10) || 0;
     showBeautyValues();
@@ -929,13 +1117,9 @@ function bind() {
   $('beautyAuto').addEventListener('change', () => { settings.beautyAuto = $('beautyAuto').checked; persist(); });
   $('beautyBtn').addEventListener('click', beautyActive);
   $('spotBtn').addEventListener('click', spotHeal);
-  $('processBtn').addEventListener('click', processActive);
 
-  $('finishBtn').addEventListener('click', finish);
   $('showQrBig').addEventListener('click', showBigQr);
-  $('openLink').addEventListener('click', () => { if (lastPhoto) openExternal(lastPhoto.link); });
   $('closeQr').addEventListener('click', () => { $('qrDialog').className = 'overlay hidden'; });
-
   $('sheetBtn').addEventListener('click', buildSheets);
   $('printBtn').addEventListener('click', printActive);
 
@@ -943,9 +1127,6 @@ function bind() {
     const s = $('settings');
     s.className = s.className === 'hidden' ? '' : 'hidden';
   });
-  $('autoBg').addEventListener('change', readSettingsForm);
-  $('generalAction').addEventListener('change', readSettingsForm);
-  $('reloadActions').addEventListener('click', loadActions);
   $('pickOut').addEventListener('click', () => {
     const p = pickFolder('Chọn thư mục lưu ảnh & tờ in', settings.outPath);
     if (!p) return;
@@ -957,15 +1138,30 @@ function bind() {
   $('testConn').addEventListener('click', () => { readSettingsForm(); syncConfig(true); });
 }
 
-function init() {
-  applyTheme();
-  settings = { ...DEFAULTS, ...loadJson(SETTINGS_KEY, {}) };
+function loadSettings() {
+  const saved = loadJson(SETTINGS_KEY, {});
+  settings = { ...JSON.parse(JSON.stringify(DEFAULTS)), ...saved };
   settings.bgActions = settings.bgActions || {};
+  // Bản trước chỉ có 1 khổ (size / quantity / bgKey).
+  const lines = JSON.parse(JSON.stringify(DEFAULTS.lines));
+  if (saved.lines) SIZE_ORDER.forEach((k) => { if (saved.lines[k]) lines[k] = { ...lines[k], ...saved.lines[k] }; });
+  else if (saved.size && lines[saved.size]) {
+    SIZE_ORDER.forEach((k) => { lines[k].on = k === saved.size; });
+    if (saved.quantity) lines[saved.size].qty = saved.quantity;
+    if (saved.bgKey) SIZE_ORDER.forEach((k) => { lines[k].bgKey = saved.bgKey; });
+  }
+  settings.lines = lines;
+}
+
+async function init() {
+  applyTheme();
+  loadSettings();
   cloud = loadJson(CLOUD_KEY, null);
   initForm();
   bind();
-  loadActions();
+  loadActions(false);
   syncConfig(false);
+  autoStartSource();
 }
 
 init();

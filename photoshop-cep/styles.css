@@ -189,3 +189,41 @@ button.wide + button.wide { margin-top: 6px; }
 .slider-row span { flex: 0 0 56px; opacity: 0.85; }
 .slider-row input { flex: 1 1 auto; padding: 0; background: transparent; border: none; }
 .slider-row b { flex: 0 0 28px; text-align: right; }
+
+/* ---------- v3: order, progress, results, ask ---------- */
+.order-line { display: flex; align-items: center; gap: 4px; margin-top: 4px; padding: 3px 4px; border-radius: 4px; opacity: 0.6; }
+.order-line.on { opacity: 1; background: rgba(20, 115, 230, 0.12); }
+.order-size { display: flex; align-items: center; flex: 0 0 64px; margin: 0; font-weight: bold; font-size: 13px; cursor: pointer; opacity: 1; }
+.order-size input { margin: 0 4px 0 0; }
+.qty { width: 48px; flex: 0 0 48px; text-align: center; }
+.order-line select { min-width: 0; }
+
+.progress { margin-bottom: 6px; }
+.prog-row { display: flex; align-items: center; gap: 6px; padding: 3px 4px; border-radius: 3px; font-size: 12px; }
+.prog-row .prog-ico { width: 16px; text-align: center; }
+.prog-row b { flex: 0 0 52px; }
+.prog-row .prog-text { flex: 1 1 auto; opacity: 0.85; }
+.prog-row.frame, .prog-row.ask, .prog-row.manual, .prog-row.saving { background: rgba(20, 115, 230, 0.25); }
+.prog-row.done .prog-text { font-weight: bold; color: #34d399; }
+
+details { margin-top: 8px; border-top: 1px dashed rgba(128, 128, 128, 0.4); padding-top: 4px; }
+summary { cursor: pointer; font-weight: bold; padding: 4px 0; user-select: none; }
+
+.results { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-bottom: 6px; }
+.result-card { display: flex; flex-direction: column; align-items: center; }
+.result-card img { width: 120px; height: 120px; background: #fff; padding: 4px; cursor: pointer; }
+.result-cap { font-size: 11px; font-weight: bold; margin-top: 3px; }
+
+.dialog-body.ask { width: 100%; max-width: 300px; }
+.dialog-body.ask h1 { font-size: 20px; }
+.dialog-body.ask p { text-align: center; margin: 4px 0 12px; }
+.dialog-body.ask button { padding: 10px; font-size: 14px; }
+
+.qr-big-list { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.qr-big-card { display: flex; flex-direction: column; align-items: center; }
+.qr-big-card h1 { margin: 0 0 4px; font-size: 18px; }
+.qr-big-card img { width: 80vw; max-width: 380px; height: auto; aspect-ratio: 1 / 1; background: #fff; padding: 10px; }
+.qr-big-list.two .qr-big-card img { width: 42vw; }
+.qr-big-card .id { font-size: 15px; font-weight: bold; margin-top: 4px; }
+
+body.busy button:not(#closeQr), body.busy select, body.busy input { pointer-events: none; opacity: 0.55; }

@@ -11,9 +11,17 @@
     <span id="cloudBadge" class="badge" title="Kết nối ID Photo Booth">● offline</span>
   </header>
 
-  <!-- 1. ẢNH CHỤP -->
+  <!-- 1. ĐƠN ẢNH -->
   <section>
-    <h2>1. Ảnh chụp</h2>
+    <h2>1. Đơn ảnh</h2>
+    <p class="hint">Tích các khổ cần làm, mỗi khổ chọn số lượng và màu nền. Chụp 1 lần: làm ảnh lớn trước, ảnh nhỏ được cắt từ ảnh lớn.</p>
+    <div id="orderLines"></div>
+    <p id="sheetInfo" class="hint"></p>
+  </section>
+
+  <!-- 2. CHỤP ẢNH -->
+  <section>
+    <h2>2. Chụp ảnh</h2>
     <div class="tabs" id="sourceTabs">
       <button data-tab="camera" class="tab">Máy ảnh</button>
       <button data-tab="webcam" class="tab">Webcam</button>
@@ -21,7 +29,7 @@
     </div>
 
     <div id="tab-camera" class="tabpane">
-      <p class="hint">Chụp bằng EOS Utility (Remote Shooting) hoặc digiCamControl, lưu vào thư mục dưới đây. Ảnh mới sẽ tự mở trong Photoshop.</p>
+      <p class="hint">Chụp bằng EOS Utility (Remote Shooting) hoặc digiCamControl, lưu vào thư mục dưới đây. Ảnh mới tự mở trong Photoshop.</p>
       <div class="row">
         <span id="watchPath" class="path">Chưa chọn thư mục</span>
         <button id="pickWatch">Chọn…</button>
@@ -54,67 +62,51 @@
     </div>
   </section>
 
-  <!-- 2. KHỔ + NỀN + SỐ LƯỢNG -->
-  <section>
-    <h2>2. Khổ ảnh &amp; nền</h2>
-    <div class="seg" id="sizeSeg"></div>
-    <label>Màu nền</label>
-    <div id="bgList" class="bg-list"></div>
-    <div class="row">
-      <label class="inline">Số lượng ảnh in</label>
-      <input id="quantity" type="number" min="1" max="96" class="small">
-      <span id="sheetInfo" class="hint"></span>
-    </div>
-  </section>
-
   <!-- 3. CHỈNH ẢNH -->
   <section>
     <h2>3. Chỉnh ảnh</h2>
-    <label>Action cho từng màu nền</label>
-    <p id="noActions" class="hint warn hidden">Photoshop chưa có action nào. Mở <b>Window › Actions</b>, ghi hoặc tải action (menu ☰ › Load Actions… chọn file .atn), rồi bấm ⟳ bên dưới.</p>
-    <div id="bgActions"></div>
-    <label class="check"><input id="autoBg" type="checkbox"> Nền chưa gắn action: tự tách nền bằng Select Subject</label>
+    <div id="progress" class="progress"></div>
 
-    <label>Action chỉnh ảnh chung (chạy sau cùng, vd: làm da)</label>
-    <select id="generalAction"></select>
-    <div class="row"><button id="reloadActions" class="grow">⟳ Tải lại danh sách action</button></div>
-
-    <label>Làm đẹp da (offline, không AI)</label>
-    <div class="slider-row"><span>Mịn da</span><input id="beautySmooth" type="range" min="0" max="100" step="5"><b id="beautySmoothVal"></b></div>
-    <div class="slider-row"><span>Xoá mụn</span><input id="beautyBlemish" type="range" min="0" max="100" step="5"><b id="beautyBlemishVal"></b></div>
-    <label class="check"><input id="beautyAuto" type="checkbox"> Tự làm đẹp da khi bấm “Cắt &amp; chạy action”</label>
+    <label class="check"><input id="autoProcess" type="checkbox"> Tự động: ảnh vào là cắt, chạy action, lưu, ghép tờ in và mở máy in (không hỏi)</label>
     <div class="row">
-      <button id="beautyBtn" class="grow">✨ Làm đẹp da</button>
-      <button id="spotBtn" class="grow" title="Chọn Spot Healing Brush: bấm lên nốt mụn to để xoá">🩹 Chấm mụn</button>
-    </div>
-    <p class="hint">Kết quả nằm trong nhóm lớp “Lam dep da”: giảm Opacity nếu quá mịn, tô mặt nạ để sửa vùng áp dụng.</p>
-
-    <label class="check"><input id="autoProcess" type="checkbox"> Tự động: ảnh vào là cắt giữa + chạy action ngay</label>
-    <div class="row">
-      <button id="frameBtn" class="grow">Đặt khung</button>
+      <button id="frameBtn" class="grow">Đặt lại khung</button>
       <button id="processBtn" class="primary grow">✂ Cắt &amp; chạy action</button>
     </div>
-    <p id="processHint" class="hint">Kéo khung (vùng chọn) tới vị trí đẹp rồi bấm “Cắt &amp; chạy action”. Sau đó có thể chỉnh tay thoải mái trong Photoshop.</p>
-  </section>
+    <button id="finishBtn" class="primary wide">✅ Hoàn tất</button>
+    <p id="processHint" class="hint">Kéo khung (vùng chọn) tới vị trí đẹp rồi bấm “Cắt &amp; chạy action”.</p>
 
-  <!-- 4. HOÀN TẤT + ĐỒNG BỘ -->
-  <section>
-    <h2>4. Hoàn tất &amp; đồng bộ</h2>
-    <button id="finishBtn" class="primary wide">✅ Hoàn tất &amp; lưu lên ID Photo Booth</button>
-    <div id="result" class="hidden">
-      <img id="qrImg" alt="QR">
-      <div id="photoId" class="id"></div>
+    <details id="editTools">
+      <summary>Action &amp; làm đẹp da</summary>
+
+      <label>Action cho từng màu nền</label>
+      <p id="noActions" class="hint warn hidden">Photoshop chưa có action nào. Mở <b>Window › Actions</b>, ghi hoặc tải action (menu ☰ › Load Actions… chọn file .atn), rồi bấm ⟳ bên dưới.</p>
+      <div id="bgActions"></div>
+      <label class="check"><input id="autoBg" type="checkbox"> Nền chưa gắn action: tự tách nền bằng Select Subject</label>
+
+      <label>Action chỉnh ảnh chung (chạy sau cùng, vd: làm da)</label>
+      <select id="generalAction"></select>
+      <div class="row"><button id="reloadActions" class="grow">⟳ Tải lại danh sách action</button></div>
+
+      <label>Làm đẹp da (offline, không AI)</label>
+      <div class="slider-row"><span>Mịn da</span><input id="beautySmooth" type="range" min="0" max="100" step="5"><b id="beautySmoothVal"></b></div>
+      <div class="slider-row"><span>Xoá mụn</span><input id="beautyBlemish" type="range" min="0" max="100" step="5"><b id="beautyBlemishVal"></b></div>
+      <label class="check"><input id="beautyAuto" type="checkbox"> Tự làm đẹp da khi bấm “Cắt &amp; chạy action”</label>
       <div class="row">
-        <button id="showQrBig" class="grow">Phóng to QR</button>
-        <button id="openLink" class="grow">Mở trên web</button>
+        <button id="beautyBtn" class="grow">✨ Làm đẹp da</button>
+        <button id="spotBtn" class="grow" title="Chọn Spot Healing Brush: bấm lên nốt mụn to để xoá">🩹 Chấm mụn</button>
       </div>
-    </div>
+      <p class="hint">Kết quả nằm trong nhóm lớp “Lam dep da”: giảm Opacity nếu quá mịn, tô mặt nạ để sửa vùng áp dụng.</p>
+    </details>
   </section>
 
-  <!-- 5. IN -->
+  <!-- 4. KẾT QUẢ + IN -->
   <section>
-    <h2>5. In ảnh</h2>
-    <button id="sheetBtn" class="wide">🧾 Tạo tờ in 13×18</button>
+    <h2>4. Kết quả &amp; in</h2>
+    <div id="results" class="results"></div>
+    <div class="row">
+      <button id="showQrBig" class="grow">Phóng to QR</button>
+      <button id="sheetBtn" class="grow">🧾 Ghép tờ in</button>
+    </div>
     <button id="printBtn" class="primary wide">🖨 In… (chọn máy in)</button>
   </section>
 
@@ -129,7 +121,6 @@
       <div class="row">
         <button id="testConn" class="grow">Kiểm tra &amp; đồng bộ cấu hình</button>
       </div>
-
       <label>Thư mục lưu ảnh &amp; tờ in trên máy (tuỳ chọn)</label>
       <div class="row">
         <span id="outPath" class="path">Chưa chọn</span>
@@ -143,10 +134,21 @@
 
   <div id="status" class="status">Sẵn sàng.</div>
 
+  <!-- Hỏi sau khi chạy action -->
+  <div id="askDialog" class="overlay hidden">
+    <div class="dialog-body ask">
+      <h1 id="askTitle"></h1>
+      <p id="askText"></p>
+      <button id="askFinish" class="primary wide">✅ Hoàn tất</button>
+      <button id="askManual" class="wide">✋ Chỉnh tay trong Photoshop</button>
+      <button id="askRecrop" class="wide">✂ Cắt lại (kéo khung)</button>
+    </div>
+  </div>
+
+  <!-- QR lớn cho khách -->
   <div id="qrDialog" class="overlay hidden">
     <div class="dialog-body">
-      <h1 id="qrDialogId"></h1>
-      <img id="qrBig" alt="QR">
+      <div id="qrBigList" class="qr-big-list"></div>
       <p>Quét mã để xem &amp; tải ảnh</p>
       <button id="closeQr" class="primary">Đóng</button>
     </div>

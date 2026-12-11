@@ -5,43 +5,37 @@ Panel CEP cho Photoshop 2019–2024 (đã nhắm Photoshop 2022), đi kèm web a
 Chỉnh ảnh bằng Photoshop thay cho AI, rồi đẩy ảnh đã chỉnh lên **cùng hệ thống** với web app:
 cùng Apps Script, cùng Sheet, cùng thư mục Drive, cùng dãy mã `IPddmmyyNNN`, và QR giống hệt.
 
-## Quy trình
+## Quy trình (một phiên khách)
 
-1. **Ảnh chụp**
-   - **Máy ảnh** (Canon): chụp bằng EOS Utility (*Remote Shooting*), hoặc digiCamControl, rồi lưu vào một thư mục. Chọn thư mục đó và bấm **Bắt đầu nhận ảnh**: ảnh mới tự mở trong Photoshop. Nút 📷 gửi lệnh chụp tới digiCamControl (cài URL trong ⚙).
-   - **Webcam**: chọn webcam (máy Canon dùng *EOS Webcam Utility* cũng hiện ở đây), bấm **Bật**, căn mặt vào khung rồi bấm **Chụp**. Có tuỳ chọn đếm ngược 3 giây.
-   - **Mở ảnh**: chọn ảnh có sẵn trên máy.
-2. **Khổ ảnh & nền**: 3×4, 4×6, 5×5 (tỉ lệ giống app). Danh sách màu nền **đọc từ cấu hình của web app** (trang Admin › Nền), nên sửa trên app là panel tự cập nhật. Thêm lựa chọn *Giữ nền gốc*. **Số lượng** ảnh in quyết định số tờ.
-3. **Chỉnh ảnh**: panel đặt khung đúng tỉ lệ. Kéo khung rồi bấm **Cắt & chạy action**. Thứ tự xử lý:
-   - cắt theo khung (tự chỉnh lại cho đúng tỉ lệ),
-   - nền đã gắn Action: đổi cỡ, rồi chạy Action đó,
-   - nền **chưa** gắn Action: tự tách nền bằng *Select Subject* (offline), tạo mặt nạ và lớp màu nền, rồi đổi cỡ. Mặt nạ vẫn giữ nguyên để bạn sửa tay,
-   - cuối cùng chạy *Action chỉnh ảnh chung* (nếu có).
+1. **Đơn ảnh**: tích các khổ cần làm (4×6, 5×5, 3×4). Mỗi khổ chọn **số lượng** và **màu nền riêng**. Màu nền lấy từ cấu hình web app.
+2. **Chụp**: mở panel là **tự bật nguồn ảnh dùng lần trước**.
+   - **Máy ảnh**: EOS Utility *Remote Shooting* hoặc digiCamControl lưu ảnh vào thư mục, panel tự nhận ảnh mới.
+   - **Webcam**: hình hiện ngay trong panel, có khung theo khổ lớn nhất của đơn. Máy Canon dùng *EOS Webcam Utility* cũng hiện ở đây.
+   - **Mở ảnh** có sẵn trên máy.
+3. **Ảnh lớn nhất làm trước** (thứ tự 4×6 → 5×5 → 3×4):
+   - Kéo khung rồi bấm **✂ Cắt & chạy action**. Panel cắt, đổi nền (Action gắn với màu nền, hoặc tự tách nền bằng Select Subject), làm đẹp da (nếu bật), rồi chạy Action chung.
+   - Panel hỏi: **✅ Hoàn tất** / **✋ Chỉnh tay** (chỉnh trong Photoshop xong thì bấm *Hoàn tất*).
+4. **Hoàn tất**: ảnh được đẩy lên **cùng Apps Script với web app**.
+   - Mỗi khổ một mã `IPddmmyyNNN` riêng, ảnh lưu trên Drive và Sheet.
+   - `settings` ghi đúng kiểu `PhotoSettings` của app (khổ, nền, mã màu, số lượng, mức làm đẹp da).
+   - QR có dạng `https://idphotomoments.ai.studio/?photoId=…`.
+5. **Ảnh nhỏ**: panel **tự cắt từ ảnh lớn đã hoàn tất**.
+   - Khung giữ phần đầu: bỏ 30% phần thừa ở trên, 70% ở dưới.
+   - Khác màu nền với ảnh lớn thì tự đổi nền.
+   - Rồi hỏi **Hoàn tất / Chỉnh tay / ✂ Cắt lại** (kéo khung bằng tay).
+6. **Xong hết**:
+   - Panel ghép mọi khổ lên tờ **13×18 cm, 300 DPI** theo từng hàng, giống bố cục app: 4×6 xếp 2 ảnh/hàng (xoay ngang), 3×4 xếp 4 ảnh/hàng, 5×5 xếp 2 ảnh/hàng. Ví dụ 4 ảnh 4×6 và 4 ảnh 3×4 vừa 1 tờ. Đơn nhiều hơn thì tự sang tờ mới.
+   - Chân tờ có logo và **QR của từng ảnh cạnh nhau**.
+   - Panel hiện QR lớn cho khách và **mở hộp thoại In** để chọn máy in.
 
-   **Làm đẹp da (offline):** thanh *Mịn da* và *Xoá mụn*, nút **✨ Làm đẹp da** (hoặc tích để tự chạy khi cắt).
-   - Xoá mụn dùng *Dust & Scratches*.
-   - Mịn da dùng *High Pass đảo ngược* (Vivid Light) nên vẫn giữ kết cấu da.
-   - Cả hai chỉ áp vào vùng da: mặt nạ chọn bằng *Color Range › Skin Tones*, nhận diện khuôn mặt.
-   - Kết quả nằm trong nhóm lớp *Lam dep da*, có thể chỉnh Opacity hoặc sửa mặt nạ.
-   - Nút **🩹 Chấm mụn** chọn Spot Healing Brush để xoá nốt mụn to bằng tay.
-   - Mức đã dùng được ghi vào `beauty.smoothSkin` / `beauty.blemishIntensity` của ảnh trên app.
+**Tự động**: tích ô này thì ảnh vào là chạy thẳng từ cắt tới in, không hỏi.
 
-   Sau đó bạn chỉnh tay tuỳ ý trong Photoshop. Tích **Tự động** thì ảnh vào là được cắt giữa và chạy ngay.
-4. **Hoàn tất & đồng bộ**: panel xuất PNG rồi gọi `savePhoto` của Apps Script. Kết quả:
-   - mã mới `IP…`, ảnh lưu trên Drive và Sheet,
-   - `settings` ghi đúng kiểu `PhotoSettings` của app (size, background, backgroundHex, printQuantity…), nên ảnh hiện trong thư viện của app, mở được qua QR và in lại được từ app,
-   - QR là `https://idphotomoments.ai.studio/?photoId=IP…`.
+Sau khi xong phiên, nếu chỉnh thêm một ảnh, bấm **💾 Lưu lại ảnh đang mở** để ghi đè đúng mã cũ, rồi bấm **🧾 Ghép tờ in** để in lại.
 
-   Bấm Hoàn tất lần nữa trên cùng ảnh (sau khi chỉnh thêm) sẽ **ghi đè đúng mã cũ**, không cấp mã mới.
-5. **In ảnh**: **Tạo tờ in 13×18** dựng tờ 130×180 mm, 300 DPI, đúng bố cục của app:
-
-   | Khổ | Xếp trên tờ |
-   | --- | --- |
-   | 3×4 | 16 ảnh (4×4) |
-   | 4×6 | 8 ảnh (2×4, xoay ngang) |
-   | 5×5 | 6 ảnh (2×3) |
-
-   Chân tờ cao 15 mm, logo bên trái, QR bên phải (bật/tắt theo *printShowLogo* / *printShowQr* của app). Số lượng lớn thì tạo nhiều tờ. **In…** mở hộp thoại Print của Photoshop để chọn máy in.
+**Làm đẹp da (offline)** nằm trong mục *Action & làm đẹp da*:
+- Xoá mụn bằng *Dust & Scratches*. Mịn da bằng *High Pass đảo ngược* (Vivid Light).
+- Chỉ áp vào vùng da: mặt nạ *Color Range › Skin Tones*. Kết quả nằm trong nhóm lớp *Lam dep da*.
+- Nút **🩹 Chấm mụn** chọn Spot Healing Brush để xoá tay nốt mụn to.
 
 ## Cài trên Windows
 

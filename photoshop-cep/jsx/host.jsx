@@ -119,31 +119,38 @@ function idb_marqueeTool() {
     } catch (e) { /* convenience only */ }
 }
 
-function idb_placeFrame(doc, ratio, scale) {
+// anchor: vertical position of the frame, 0 = top edge, 0.5 = centred, 1 = bottom edge.
+function idb_placeFrame(doc, ratio, scale, anchor) {
     var W = doc.width.as('px'), H = doc.height.as('px');
-    idb_selectRect(doc, idb_ratioRect(W, H, ratio, scale, W / 2, H / 2));
+    var r = idb_ratioRect(W, H, ratio, scale, W / 2, H / 2);
+    if (anchor !== null && anchor !== undefined) {
+        var h = r.bottom - r.top;
+        r.top = (H - h) * anchor;
+        r.bottom = r.top + h;
+    }
+    idb_selectRect(doc, r);
     idb_marqueeTool();
 }
 
 // Open a photo and put a frame of the ID ratio in the middle.
-function idb_open(path, ratio, scale) {
+function idb_open(path, ratio, scale, anchor) {
     try {
         var f = new File(path);
         if (!f.exists) return 'ERR:File not found: ' + path;
         var doc;
         idb_px(function () {
             doc = app.open(f);
-            idb_placeFrame(doc, ratio, scale);
+            idb_placeFrame(doc, ratio, scale, anchor);
         });
         return idb_json({ name: doc.name, width: doc.width.as('px'), height: doc.height.as('px') });
     } catch (e) { return idb_err(e); }
 }
 
-function idb_frame(ratio, scale) {
+function idb_frame(ratio, scale, anchor) {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';
         var doc = app.activeDocument;
-        idb_px(function () { idb_placeFrame(doc, ratio, scale); });
+        idb_px(function () { idb_placeFrame(doc, ratio, scale, anchor); });
         return idb_json({ ok: true });
     } catch (e) { return idb_err(e); }
 }
@@ -440,86 +447,101 @@ function idb_strokeRect(sheet, x, y, w, h, hex, width) {
     return layer;
 }
 
-// Same layout as the web app's PrintPreview: 130 x 180 mm at 300 DPI, photos from 5 mm
-// below the top edge, a 15 mm footer with the logo on the left and the QR on the right.
-// o = { photoPath, id, quantity, layout: { cols, photoW_mm, photoH_mm, rotated, maxOnSheet },
-//       logoPath, qrPath, outDir }
+// Print sheets 130 x 180 mm at 300 DPI in the web app's style, several sizes on one sheet.
+// The panel packs the rows; this places them. Footer (15 mm): black rule, logo left, QRs right.
+// o = { items: [{ photoPath, cols, cellW_mm, cellH_mm, rotated }],
+//       sheets: [{ name, rows: [{ item, count, y_mm }] }],
+//       qrPaths: [paths], logoPath, outDir }
 function idb_buildSheets(o) {
     try {
         var made = [];
         idb_px(function () {
             var DPI = 300, MM = DPI / 25.4;
-            var L = o.layout;
             var SW = Math.ceil(130 * MM), SH = Math.ceil(180 * MM);
-            var cellW = L.photoW_mm * MM, cellH = L.photoH_mm * MM;
-            var startX = (SW - L.cols * cellW) / 2, startY = 5 * MM;
             var footerY = SH - 15 * MM;
-            var sheets = Math.max(1, Math.ceil(o.quantity / L.maxOnSheet));
-
-            // The photo, sized (and turned) once to fit a cell.
-            var photo = idb_openRgb(o.photoPath);
-            photo.flatten();
-            if (L.rotated) photo.rotateCanvas(-90);
-            photo.resizeImage(UnitValue(Math.round(cellW), 'px'), UnitValue(Math.round(cellH), 'px'), DPI, ResampleMethod.BICUBIC);
-
-            var logo = null, qr = null;
-            if (o.logoPath) {
-                logo = idb_openRgb(o.logoPath);
-                var lh = Math.round(10 * MM);
-                var lw = Math.round(logo.width.as('px') * lh / logo.height.as('px'));
-                logo.resizeImage(UnitValue(lw, 'px'), UnitValue(lh, 'px'), DPI, ResampleMethod.BICUBIC);
-            }
-            if (o.qrPath) {
-                qr = idb_openRgb(o.qrPath);
-                var qs = Math.round(12 * MM);
-                qr.resizeImage(UnitValue(qs, 'px'), UnitValue(qs, 'px'), DPI, ResampleMethod.NEARESTNEIGHBOR);
-            }
-
+            var opened = [];
             try {
-                for (var s = 0; s < sheets; s++) {
-                    var count = Math.min(L.maxOnSheet, o.quantity - s * L.maxOnSheet);
-                    var name = o.id + '_to_in_' + (s + 1);
-                    var sheet = app.documents.add(UnitValue(SW, 'px'), UnitValue(SH, 'px'), DPI, name,
-                        NewDocumentMode.RGB, DocumentFill.WHITE);
+                // Each photo sized (and turned) once to fit its cell.
+                var photos = [];
+                for (var i = 0; i < o.items.length; i++) {
+                    var it = o.items[i];
+                    var d = idb_openRgb(it.photoPath);
+                    opened.push(d);
+                    d.flatten();
+                    if (it.rotated) d.rotateCanvas(-90);
+                    d.resizeImage(UnitValue(Math.round(it.cellW_mm * MM), 'px'),
+                        UnitValue(Math.round(it.cellH_mm * MM), 'px'), DPI, ResampleMethod.BICUBIC);
+                    photos.push(d);
+                }
+                var logo = null;
+                if (o.logoPath) {
+                    logo = idb_openRgb(o.logoPath);
+                    opened.push(logo);
+                    var lh = Math.round(10 * MM);
+                    var lw = Math.round(logo.width.as('px') * lh / logo.height.as('px'));
+                    logo.resizeImage(UnitValue(lw, 'px'), UnitValue(lh, 'px'), DPI, ResampleMethod.BICUBIC);
+                }
+                var qrs = [];
+                var qs = Math.round(12 * MM);
+                for (var q = 0; q < (o.qrPaths || []).length; q++) {
+                    if (!o.qrPaths[q]) continue;
+                    var qd = idb_openRgb(o.qrPaths[q]);
+                    opened.push(qd);
+                    qd.resizeImage(UnitValue(qs, 'px'), UnitValue(qs, 'px'), DPI, ResampleMethod.NEARESTNEIGHBOR);
+                    qrs.push(qd);
+                }
 
-                    for (var i = 0; i < count; i++) {
-                        var x = startX + (i % L.cols) * cellW;
-                        var y = startY + Math.floor(i / L.cols) * cellH;
-                        idb_placeLayer(photo, sheet, x, y);
-                        idb_strokeRect(sheet, Math.round(x), Math.round(y), Math.round(cellW), Math.round(cellH), '#d1d5db', 2);
+                for (var s = 0; s < o.sheets.length; s++) {
+                    var sh = o.sheets[s];
+                    var sheet = app.documents.add(UnitValue(SW, 'px'), UnitValue(SH, 'px'), DPI, sh.name,
+                        NewDocumentMode.RGB, DocumentFill.WHITE);
+                    var placed = 0;
+                    for (var r = 0; r < sh.rows.length; r++) {
+                        var row = sh.rows[r];
+                        var item = o.items[row.item];
+                        var cw = item.cellW_mm * MM, ch = item.cellH_mm * MM;
+                        var startX = (SW - item.cols * cw) / 2;
+                        var y = row.y_mm * MM;
+                        for (var c = 0; c < row.count; c++) {
+                            var x = startX + c * cw;
+                            idb_placeLayer(photos[row.item], sheet, x, y);
+                            idb_strokeRect(sheet, Math.round(x), Math.round(y), Math.round(cw), Math.round(ch), '#d1d5db', 2);
+                            placed++;
+                        }
                     }
 
-                    // Footer: black rule, logo left, QR right.
-                    var rule = sheet.artLayers.add();
                     idb_selectRect(sheet, { left: 0, top: Math.round(footerY), right: SW, bottom: Math.round(footerY) + 2 });
+                    sheet.artLayers.add();
                     var black = new SolidColor();
                     black.rgb.red = 0; black.rgb.green = 0; black.rgb.blue = 0;
                     sheet.selection.fill(black);
                     sheet.selection.deselect();
                     if (logo) idb_placeLayer(logo, sheet, 5 * MM, footerY + 2.5 * MM);
-                    if (qr) idb_placeLayer(qr, sheet, SW - 17 * MM, footerY + 1.5 * MM);
+                    // QRs side by side from the right edge, first photo leftmost.
+                    for (var k = 0; k < qrs.length; k++) {
+                        idb_placeLayer(qrs[k], sheet, SW - 17 * MM - (qrs.length - 1 - k) * 14 * MM, footerY + 1.5 * MM);
+                    }
 
                     app.activeDocument = sheet;
                     sheet.flatten();
                     var saved = '';
                     if (o.outDir) {
-                        var f = new File(o.outDir + '/' + name + '.jpg');
+                        var f = new File(o.outDir + '/' + sh.name + '.jpg');
                         var jo = new JPEGSaveOptions();
                         jo.quality = 12;
                         jo.embedColorProfile = true;
                         sheet.saveAs(f, jo, true, Extension.LOWERCASE);
                         saved = f.fsName;
                     }
-                    made.push({ name: name, count: count, saved: saved });
+                    made.push({ name: sh.name, count: placed, saved: saved });
                 }
             } finally {
-                photo.close(SaveOptions.DONOTSAVECHANGES);
-                if (logo) logo.close(SaveOptions.DONOTSAVECHANGES);
-                if (qr) qr.close(SaveOptions.DONOTSAVECHANGES);
+                for (var z = 0; z < opened.length; z++) {
+                    try { opened[z].close(SaveOptions.DONOTSAVECHANGES); } catch (e) { }
+                }
             }
-            // Leave the first sheet in front, ready to print.
-            for (var k = 0; k < app.documents.length; k++) {
-                if (app.documents[k].name === made[0].name) { app.activeDocument = app.documents[k]; break; }
+            for (var m = 0; m < app.documents.length; m++) {
+                if (made.length && app.documents[m].name === made[0].name) { app.activeDocument = app.documents[m]; break; }
             }
         });
         return idb_json({ ok: true, sheets: made });
