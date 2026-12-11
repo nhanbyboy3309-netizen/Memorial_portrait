@@ -11,6 +11,7 @@ mkdir "%DEST%"
 xcopy "%~dp0CSXS" "%DEST%\CSXS\" /e /i /y /q >nul
 xcopy "%~dp0jsx" "%DEST%\jsx\" /e /i /y /q >nul
 xcopy "%~dp0js" "%DEST%\js\" /e /i /y /q >nul
+xcopy "%~dp0icons" "%DEST%\icons\" /e /i /y /q >nul
 copy /y "%~dp0index.html" "%DEST%\" >nul
 copy /y "%~dp0styles.css" "%DEST%\" >nul
 copy /y "%~dp0camera.html" "%DEST%\" >nul

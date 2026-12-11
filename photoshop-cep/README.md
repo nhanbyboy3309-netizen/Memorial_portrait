@@ -59,6 +59,8 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
 
 **Viền tách nền**: sau Select Subject, panel tự làm mịn viền (bán kính thông minh cho tóc, kéo viền vào một chút để không còn quầng màu nền cũ). Cần sửa thêm thì bấm **🪄 Sửa viền tách nền**: Photoshop mở *Select and Mask* trên mặt nạ lớp *Nguoi*; quét **Refine Edge Brush (R)** dọc viền tóc, chỉnh *Smooth / Shift Edge* nếu cần, rồi bấm OK.
 
+**Logo**: panel lấy logo ID Photo Booth (admin tải lên trong web app) để hiện ở đầu panel, cửa sổ chụp và làm biểu tượng panel (biểu tượng đổi từ lần mở Photoshop sau).
+
 **Khung chụp lớn (webcam)**: chọn xong đơn ảnh (tích khổ, nền, số lượng) thì panel tự mở **cửa sổ chụp lớn riêng** có khung đúng tỉ lệ khổ lớn nhất và nút **📸 Chụp** to (phím Space). Chụp xong cửa sổ tự đóng, hình nhỏ trong panel chạy lại và ảnh vào Photoshop. Mở tay bằng nút **🔍 Khung chụp lớn**; tắt tự mở bằng ô *Chọn xong đơn ảnh: tự mở khung chụp lớn*. Esc hoặc **✕ Thu gọn** để đóng mà không chụp.
 
 **Làm đẹp da (người dùng tự tô)**:
@@ -68,7 +70,7 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
   - **⌫ Xoá chỗ tô**: tô lên chỗ bị lố để trả lại ảnh gốc.
   - **Cỡ cọ**, **Độ mạnh** (độ mờ đục của lớp, chỉnh sau khi tô vẫn được).
   - **👁 Giữ để xem ảnh trước khi làm đẹp**.
-- Nút **🩹 Chấm mụn** chọn Spot Healing Brush để xoá nốt mụn to.
+- Nút **🩹 Chấm mụn**: panel tạo lớp điểm ảnh *Cham mun* (bản gộp của ảnh, chỉ trong vùng người) và chọn Spot Healing Brush trên lớp đó; chỉnh cỡ cọ bằng [ ] rồi bấm lên từng nốt mụn.
 - Tích *Tạo sẵn lớp làm đẹp da khi cắt* (trong *Action theo màu nền*) để lớp có sẵn ngay sau khi cắt.
 
 ## Cài trên Windows

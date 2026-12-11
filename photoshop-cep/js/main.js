@@ -283,6 +283,7 @@ async function syncConfig(showStatus) {
       saveJson(CLOUD_KEY, cloud);
       setOnline(true);
       renderOrder();
+      renderBrand();
       renderBgActions();
       if (showStatus) setStatus('Đã kết nối ID Photo Booth, đồng bộ ' + (backgrounds().length - 1) + ' màu nền.', 'ok');
       return;
@@ -637,6 +638,7 @@ function bigCamConfig() {
     ratio: target(big.size).ratio,
     label: lines.map((l) => SIZES[l.size].label + ' ×' + l.qty).join(' + '),
     tmpDir: tmpDir(),
+    logoUrl: (cloud && cloud.logoUrl) || '',
   };
 }
 
@@ -1258,12 +1260,12 @@ async function addAdjust(kind) {
 }
 
 async function spotHeal() {
-  try {
-    await host('idb_tool', 'spotHealingBrushTool');
-    setStatus('Spot Healing Brush: chỉnh cỡ cọ bằng [ ] rồi bấm lên từng nốt mụn (chọn lớp trên cùng, tích Sample All Layers).', 'ok');
-  } catch (e) {
-    setStatus('Không chọn được công cụ: ' + errMsg(e), 'error');
-  }
+  painting = null; // cọ chấm mụn tô lên điểm ảnh, không tô mặt nạ da
+  renderPaint();
+  await run('Không chọn được cọ chấm mụn', async () => {
+    await host('idb_spot');
+    setStatus('Đã chọn Spot Healing Brush trên lớp "Cham mun": chỉnh cỡ cọ bằng phím [ ] (to hơn nốt mụn một chút) rồi bấm lên từng nốt.', 'ok');
+  });
 }
 
 // ----------------------------- GIAO DIỆN -----------------------------
@@ -1552,11 +1554,71 @@ function loadSettings() {
   settings.lines = lines;
 }
 
+// ----------------------------- LOGO -----------------------------
+
+// Logo của ID Photo Booth (admin tải lên trong web app, có trong getConfig): đầu panel,
+// cửa sổ chụp, và biểu tượng panel trong Photoshop (có hiệu lực từ lần mở Photoshop sau).
+function renderBrand() {
+  const url = cloud && cloud.logoUrl;
+  const img = $('brandLogo');
+  if (url) {
+    img.src = url;
+    img.classList.remove('hidden');
+    $('brandText').classList.add('hidden');
+  } else {
+    img.classList.add('hidden');
+    $('brandText').classList.remove('hidden');
+  }
+  updatePanelIcons(url).catch(() => { /* giữ biểu tượng cũ */ });
+}
+
+function extensionDir() {
+  const cep = window.__adobe_cep__;
+  if (!cep || !cep.getSystemPath) return '';
+  let p = decodeURI(cep.getSystemPath('extension') || '');
+  p = p.replace(/^file:\/\/\/(?=[A-Za-z]:)/, '').replace(/^file:\/\//, '');
+  return p;
+}
+
+function loadImage(src) {
+  return new Promise((ok, fail) => {
+    const im = new Image();
+    im.onload = () => ok(im);
+    im.onerror = () => fail(new Error('Không tải được logo'));
+    im.src = src;
+  });
+}
+
+let iconsDoneFor = '';
+
+async function updatePanelIcons(url) {
+  if (!url || iconsDoneFor === url) return;
+  iconsDoneFor = url; // mỗi lần mở panel vẽ lại một lần (cài lại panel sẽ ghi đè biểu tượng)
+  const dir = extensionDir();
+  if (!dir) return;
+  // Ảnh trên mạng: tải về file trước để vẽ được lên canvas.
+  const src = url.indexOf('data:') === 0 ? url
+    : 'file:///' + (await download(url, path.join(tmpDir(), 'panel_logo'))).replace(/\\/g, '/').replace(/^\//, '');
+  const im = await loadImage(src);
+  const iconDir = path.join(dir, 'icons');
+  if (!fs.existsSync(iconDir)) fs.mkdirSync(iconDir, { recursive: true });
+  [['icon_normal.png', 23, 1], ['icon_rollover.png', 23, 1], ['icon_dark.png', 23, 1], ['icon_dark_rollover.png', 23, 1]].forEach(([name, size]) => {
+    const c = document.createElement('canvas');
+    c.width = size; c.height = size;
+    const k = Math.min(size / im.width, size / im.height);
+    const w = im.width * k, h = im.height * k;
+    c.getContext('2d').drawImage(im, (size - w) / 2, (size - h) / 2, w, h);
+    const data = c.toDataURL('image/png');
+    fs.writeFileSync(path.join(iconDir, name), NodeBuffer.from(data.slice(data.indexOf(',') + 1), 'base64'));
+  });
+}
+
 async function init() {
   applyTheme();
   loadSettings();
   cloud = loadJson(CLOUD_KEY, null);
   initForm();
+  renderBrand();
   bind();
   loadActions(false);
   syncConfig(false);

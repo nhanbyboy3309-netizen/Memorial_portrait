@@ -647,6 +647,74 @@ function idb_selectTool(stringId) {
     executeAction(charIDToTypeID('slct'), d, DialogModes.NO);
 }
 
+// Spot Healing needs real pixels on the selected layer (an adjustment layer or a mask gives
+// "not enough source pixels"). Make / reuse a pixel layer "Cham mun": a merged copy of the photo
+// (colour layers hidden, they stay on top), masked to the person so the background can still be
+// recoloured, placed above the skin layer. Then pick the Spot Healing Brush on its pixels.
+var IDB_SPOT = 'Cham mun';
+
+function idb_spotOn(doc) {
+    var layer = idb_find(doc, IDB_SPOT);
+    if (!layer) {
+        var group = idb_personGroup(doc);
+        try { doc.selection.deselect(); } catch (e) { }
+        var hidden = [];
+        for (var c = 0; c < IDB_COLOR.length; c++) {
+            var cl = idb_find(doc, IDB_COLOR[c].name);
+            if (cl && cl.visible) { cl.visible = false; hidden.push(cl); }
+        }
+        doc.activeLayer = group ? group.layers[0] : doc.layers[0];
+        var sd = new ActionDescriptor();
+        sd.putBoolean(charIDToTypeID('Dplc'), true);
+        executeAction(charIDToTypeID('MrgV'), sd, DialogModes.NO);
+        layer = doc.activeLayer;
+        layer.name = IDB_SPOT;
+        for (var h = 0; h < hidden.length; h++) hidden[h].visible = true;
+
+        var skin = idb_find(doc, IDB_SKIN);
+        var person = idb_find(doc, 'Nguoi');
+        if (skin) layer.move(skin, ElementPlacement.PLACEBEFORE);
+        else if (person) layer.move(person, ElementPlacement.PLACEBEFORE);
+        else {
+            var lowest = null;
+            for (var q = 0; q < doc.layers.length; q++) {
+                for (var z = 0; z < IDB_COLOR.length; z++) if (doc.layers[q].name === IDB_COLOR[z].name) lowest = doc.layers[q];
+            }
+            if (lowest) layer.move(lowest, ElementPlacement.PLACEAFTER);
+        }
+        if (person) {
+            // Load the person's mask as the selection, then mask "Cham mun" with it.
+            doc.activeLayer = person;
+            if (idb_layerHasMask()) {
+                var ld = new ActionDescriptor();
+                var lr = new ActionReference();
+                lr.putProperty(charIDToTypeID('Chnl'), charIDToTypeID('fsel'));
+                ld.putReference(charIDToTypeID('null'), lr);
+                var mr = new ActionReference();
+                mr.putEnumerated(charIDToTypeID('Chnl'), charIDToTypeID('Chnl'), charIDToTypeID('Msk '));
+                ld.putReference(charIDToTypeID('T   '), mr);
+                executeAction(charIDToTypeID('setd'), ld, DialogModes.NO);
+                doc.activeLayer = layer;
+                idb_addMask('RvlS');
+                try { doc.selection.deselect(); } catch (e) { }
+            }
+        }
+    }
+    layer.visible = true;
+    doc.activeLayer = layer;
+    idb_targetComposite(); // heal the pixels, not the mask
+    idb_selectTool('spotHealingBrushTool');
+}
+
+function idb_spot() {
+    try {
+        if (!app.documents.length) return 'ERR:NO_DOC';
+        var doc = app.activeDocument;
+        idb_px(function () { idb_spotOn(doc); });
+        return idb_json({ ok: true });
+    } catch (e) { return idb_err(e); }
+}
+
 // Switch to a Photoshop tool, e.g. the Spot Healing Brush for big spots.
 function idb_tool(stringId) {
     try {

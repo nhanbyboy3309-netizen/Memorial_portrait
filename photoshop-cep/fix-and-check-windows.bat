@@ -72,6 +72,7 @@ mkdir "%~1" 2>nul
 xcopy "%SRC%CSXS" "%~1\CSXS\" /e /i /y /q >nul
 xcopy "%SRC%jsx" "%~1\jsx\" /e /i /y /q >nul
 xcopy "%SRC%js" "%~1\js\" /e /i /y /q >nul
+xcopy "%SRC%icons" "%~1\icons\" /e /i /y /q >nul
 copy /y "%SRC%index.html" "%~1\" >nul
 copy /y "%SRC%styles.css" "%~1\" >nul
 copy /y "%SRC%camera.html" "%~1\" >nul

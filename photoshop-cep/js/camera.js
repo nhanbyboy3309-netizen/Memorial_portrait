@@ -157,6 +157,7 @@ function closeSelf() {
 function applyConfig(c) {
   cfg = Object.assign(cfg, c || {});
   $('bcTitle').textContent = cfg.label ? 'Chụp ảnh ' + cfg.label : 'Khung chụp';
+  if (cfg.logoUrl) { $('bcLogo').src = cfg.logoUrl; $('bcLogo').classList.remove('hidden'); }
   $('bcMirror').checked = !!cfg.mirror;
   $('bcTimer').checked = !!cfg.timer;
   layout();

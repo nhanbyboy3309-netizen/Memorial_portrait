@@ -118,7 +118,8 @@ button.active { background-color: #d7373f; border-color: #d7373f; color: #fff; }
 
 /* ---------- v2: header, tabs, sizes, backgrounds, webcam ---------- */
 header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 4px; }
-.brand { font-weight: bold; font-size: 14px; }
+.brand { font-weight: bold; font-size: 14px; display: flex; align-items: center; min-width: 0; }
+.brand-logo { height: 26px; max-width: 200px; object-fit: contain; }
 .badge { font-size: 10px; padding: 2px 6px; border-radius: 8px; background: rgba(128, 128, 128, 0.25); }
 .badge.on { color: #fff; background: #2d9d78; }
 .badge.off { color: #fff; background: #8a5a00; }

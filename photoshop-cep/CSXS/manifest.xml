@@ -39,6 +39,12 @@
         <UI>
           <Type>Panel</Type>
           <Menu>ID Booth</Menu>
+          <Icons>
+            <Icon Type="Normal">./icons/icon_normal.png</Icon>
+            <Icon Type="RollOver">./icons/icon_rollover.png</Icon>
+            <Icon Type="DarkNormal">./icons/icon_dark.png</Icon>
+            <Icon Type="DarkRollOver">./icons/icon_dark_rollover.png</Icon>
+          </Icons>
           <Geometry>
             <Size><Height>820</Height><Width>330</Width></Size>
             <MinSize><Height>400</Height><Width>260</Width></MinSize>
