@@ -1,11 +1,15 @@
-// ID Booth (CEP) - ExtendScript side. Runs inside Photoshop.
+// ID Booth (CEP) - ExtendScript side, runs inside Photoshop.
+// Offline companion of the ID Photo Booth web app: open the shot, crop to the ID ratio,
+// replace the background, run Actions, export the finished photo, build the 13x18 cm
+// print sheet and open Photoshop's Print dialog.
 // Every function returns a string: JSON on success, "ERR:<message>" on failure.
 // Kept ASCII-only so ExtendScript reads it correctly whatever the file encoding.
 
 function idb_json(v) {
     if (v === null || v === undefined) return 'null';
     var t = typeof v;
-    if (t === 'number' || t === 'boolean') return String(v);
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return String(v);
     if (t === 'string') {
         var s = '"';
         for (var i = 0; i < v.length; i++) {
@@ -33,22 +37,35 @@ function idb_err(e) {
     return 'ERR:' + (e && e.message ? e.message : String(e)) + (e && e.line ? ' (line ' + e.line + ')' : '');
 }
 
-// Run fn with ruler units set to pixels, restoring the user's units afterwards.
+// Run fn with ruler units in pixels and no dialogs, restoring the user's preferences afterwards.
 function idb_px(fn) {
-    var old = app.preferences.rulerUnits;
+    var oldUnits = app.preferences.rulerUnits;
+    var oldDlg = app.displayDialogs;
     app.preferences.rulerUnits = Units.PIXELS;
-    try { return fn(); } finally { app.preferences.rulerUnits = old; }
+    app.displayDialogs = DialogModes.NO;
+    try { return fn(); } finally {
+        app.preferences.rulerUnits = oldUnits;
+        app.displayDialogs = oldDlg;
+    }
 }
 
 function idb_ping() {
     return idb_json({ ok: true, version: app.version });
 }
 
-function idb_hasDoc() {
-    return idb_json({ hasDoc: app.documents.length > 0 });
+// Photoshop's own id of the active document (stable while it stays open), and its name.
+function idb_docInfo() {
+    try {
+        if (!app.documents.length) return idb_json({ hasDoc: false });
+        var ref = new ActionReference();
+        ref.putProperty(charIDToTypeID('Prpr'), stringIDToTypeID('documentID'));
+        ref.putEnumerated(charIDToTypeID('Dcmn'), charIDToTypeID('Ordn'), charIDToTypeID('Trgt'));
+        var id = executeActionGet(ref).getInteger(stringIDToTypeID('documentID'));
+        return idb_json({ hasDoc: true, id: id, name: app.activeDocument.name });
+    } catch (e) { return idb_err(e); }
 }
 
-// List of action sets: [{ name, actions: [names] }]
+// Action sets and their actions: [{ name, actions: [names] }]
 function idb_listActions() {
     try {
         var sets = [];
@@ -73,7 +90,9 @@ function idb_listActions() {
     } catch (e) { return idb_err(e); }
 }
 
-// Largest rectangle of the given ratio, times scale, centred on (cx, cy), kept inside the image.
+// ----------------------------- FRAME + CROP -----------------------------
+
+// Largest rectangle of the given ratio (w/h), times scale, centred on (cx, cy), inside the image.
 function idb_ratioRect(docW, docH, ratio, scale, cx, cy, maxW) {
     var w = Math.min(docW, maxW || docW);
     var h = w / ratio;
@@ -84,34 +103,38 @@ function idb_ratioRect(docW, docH, ratio, scale, cx, cy, maxW) {
     return { left: left, top: top, right: left + w, bottom: top + h };
 }
 
-function idb_select(doc, r) {
+function idb_selectRect(doc, r) {
     var l = Math.round(r.left), t = Math.round(r.top), rt = Math.round(r.right), b = Math.round(r.bottom);
     doc.selection.select([[l, t], [rt, t], [rt, b], [l, b]]);
-    // Rectangular Marquee tool: dragging inside the selection moves the frame.
+}
+
+function idb_marqueeTool() {
+    // Rectangular Marquee: dragging inside the selection moves the frame.
     try {
         var d = new ActionDescriptor();
         var ref = new ActionReference();
         ref.putClass(stringIDToTypeID('marqueeRectTool'));
         d.putReference(charIDToTypeID('null'), ref);
         executeAction(charIDToTypeID('slct'), d, DialogModes.NO);
-    } catch (e) { /* tool switch is a convenience only */ }
+    } catch (e) { /* convenience only */ }
 }
 
 function idb_placeFrame(doc, ratio, scale) {
     var W = doc.width.as('px'), H = doc.height.as('px');
-    idb_select(doc, idb_ratioRect(W, H, ratio, scale, W / 2, H / 2));
+    idb_selectRect(doc, idb_ratioRect(W, H, ratio, scale, W / 2, H / 2));
+    idb_marqueeTool();
 }
 
-// Open a photo and put a frame of the right ratio in the middle.
+// Open a photo and put a frame of the ID ratio in the middle.
 function idb_open(path, ratio, scale) {
     try {
         var f = new File(path);
         if (!f.exists) return 'ERR:File not found: ' + path;
-        var oldDlg = app.displayDialogs;
-        app.displayDialogs = DialogModes.NO;
         var doc;
-        try { doc = app.open(f); } finally { app.displayDialogs = oldDlg; }
-        idb_px(function () { idb_placeFrame(doc, ratio, scale); });
+        idb_px(function () {
+            doc = app.open(f);
+            idb_placeFrame(doc, ratio, scale);
+        });
         return idb_json({ name: doc.name, width: doc.width.as('px'), height: doc.height.as('px') });
     } catch (e) { return idb_err(e); }
 }
@@ -125,58 +148,267 @@ function idb_frame(ratio, scale) {
     } catch (e) { return idb_err(e); }
 }
 
-// Crop to the selection (corrected to the exact ratio), resize to w x h px at dpi, run the action.
-function idb_process(ratio, w, h, dpi, actionSet, actionName) {
+// Crop to the current selection, corrected to the exact ratio (frame centred where the user put it).
+function idb_cropToRatio(doc, ratio) {
+    var W = doc.width.as('px'), H = doc.height.as('px');
+    var sel = null;
+    try {
+        var b = doc.selection.bounds;
+        sel = { left: b[0].as('px'), top: b[1].as('px'), right: b[2].as('px'), bottom: b[3].as('px') };
+    } catch (e) { sel = null; }
+    var r = (sel && sel.right > sel.left)
+        ? idb_ratioRect(W, H, ratio, 1, (sel.left + sel.right) / 2, (sel.top + sel.bottom) / 2, sel.right - sel.left)
+        : idb_ratioRect(W, H, ratio, 1, W / 2, H / 2);
+    doc.selection.deselect();
+    doc.crop([UnitValue(Math.round(r.left), 'px'), UnitValue(Math.round(r.top), 'px'),
+        UnitValue(Math.round(r.right), 'px'), UnitValue(Math.round(r.bottom), 'px')]);
+}
+
+// ----------------------------- BACKGROUND -----------------------------
+
+function idb_hexToRgb(hex) {
+    var h = String(hex || '#ffffff').replace('#', '');
+    if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    var n = parseInt(h, 16);
+    if (isNaN(n)) n = 0xffffff;
+    return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+// Built-in, offline background replacement: Select Subject -> layer mask -> solid colour layer below.
+// Leaves the layers in place so the mask can still be refined by hand.
+function idb_replaceBackground(doc, hex) {
+    var layer = doc.layers[doc.layers.length - 1];
+    doc.activeLayer = layer;
+    if (layer.isBackgroundLayer) layer.isBackgroundLayer = false;
+    layer.name = 'Nguoi';
+
+    // Select Subject (Photoshop 2020+, runs on the computer).
+    var sd = new ActionDescriptor();
+    sd.putBoolean(stringIDToTypeID('sampleAllLayers'), false);
+    executeAction(stringIDToTypeID('autoCutout'), sd, DialogModes.NO);
+
+    // Mask: reveal the selection.
+    var md = new ActionDescriptor();
+    md.putClass(charIDToTypeID('Nw  '), charIDToTypeID('Chnl'));
+    var mr = new ActionReference();
+    mr.putEnumerated(charIDToTypeID('Chnl'), charIDToTypeID('Chnl'), charIDToTypeID('Msk '));
+    md.putReference(charIDToTypeID('At  '), mr);
+    md.putEnumerated(charIDToTypeID('Usng'), charIDToTypeID('UsrM'), charIDToTypeID('RvlS'));
+    executeAction(charIDToTypeID('Mk  '), md, DialogModes.NO);
+    try { doc.selection.deselect(); } catch (e) { }
+
+    // Solid colour fill layer.
+    var c = idb_hexToRgb(hex);
+    var fd = new ActionDescriptor();
+    var fr = new ActionReference();
+    fr.putClass(stringIDToTypeID('contentLayer'));
+    fd.putReference(charIDToTypeID('null'), fr);
+    var ld = new ActionDescriptor();
+    ld.putString(charIDToTypeID('Nm  '), 'Nen');
+    var scd = new ActionDescriptor();
+    var cd = new ActionDescriptor();
+    cd.putDouble(charIDToTypeID('Rd  '), c.r);
+    cd.putDouble(charIDToTypeID('Grn '), c.g);
+    cd.putDouble(charIDToTypeID('Bl  '), c.b);
+    scd.putObject(charIDToTypeID('Clr '), charIDToTypeID('RGBC'), cd);
+    ld.putObject(charIDToTypeID('Type'), stringIDToTypeID('solidColorLayer'), scd);
+    fd.putObject(charIDToTypeID('Usng'), stringIDToTypeID('contentLayer'), ld);
+    executeAction(charIDToTypeID('Mk  '), fd, DialogModes.NO);
+
+    doc.activeLayer.move(layer, ElementPlacement.PLACEAFTER);
+    doc.activeLayer = layer;
+}
+
+// ----------------------------- PROCESS -----------------------------
+
+// o = { ratio, w, h, dpi, bg: { mode: 'action'|'auto'|'none', set, name, hex }, general: { set, name } }
+// Order: crop -> (built-in background) -> resize -> background action -> general action.
+function idb_process(o) {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';
         var doc = app.activeDocument;
+        var ran = [];
         idb_px(function () {
-            var W = doc.width.as('px'), H = doc.height.as('px');
-            var sel = null;
-            try {
-                var b = doc.selection.bounds;
-                sel = { left: b[0].as('px'), top: b[1].as('px'), right: b[2].as('px'), bottom: b[3].as('px') };
-            } catch (e) { sel = null; }
-            var r;
-            if (sel && sel.right > sel.left) {
-                r = idb_ratioRect(W, H, ratio, 1,
-                    (sel.left + sel.right) / 2, (sel.top + sel.bottom) / 2, sel.right - sel.left);
-            } else {
-                r = idb_ratioRect(W, H, ratio, 1, W / 2, H / 2);
+            idb_cropToRatio(doc, o.ratio);
+            if (o.bg && o.bg.mode === 'auto') {
+                idb_replaceBackground(doc, o.bg.hex);
+                ran.push('Select Subject');
             }
-            doc.selection.deselect();
-            doc.crop([UnitValue(Math.round(r.left), 'px'), UnitValue(Math.round(r.top), 'px'),
-                UnitValue(Math.round(r.right), 'px'), UnitValue(Math.round(r.bottom), 'px')]);
-            doc.resizeImage(UnitValue(w, 'px'), UnitValue(h, 'px'), dpi, ResampleMethod.BICUBIC);
+            doc.resizeImage(UnitValue(o.w, 'px'), UnitValue(o.h, 'px'), o.dpi, ResampleMethod.BICUBIC);
         });
-        var ran = '';
-        if (actionSet && actionName) {
-            app.doAction(actionName, actionSet);
-            ran = actionName;
+        if (o.bg && o.bg.mode === 'action' && o.bg.set && o.bg.name) {
+            app.doAction(o.bg.name, o.bg.set);
+            ran.push(o.bg.name);
         }
-        return idb_json({ ok: true, action: ran });
+        if (o.general && o.general.set && o.general.name) {
+            app.doAction(o.general.name, o.general.set);
+            ran.push(o.general.name);
+        }
+        return idb_json({ ok: true, ran: ran });
     } catch (e) { return idb_err(e); }
 }
 
-// Save a flattened 8-bit RGB JPEG copy of the active document to path.
-function idb_exportJpeg(path, quality) {
+// ----------------------------- EXPORT -----------------------------
+
+// Flattened 8-bit RGB copy of a document, run through fn, then closed.
+function idb_withFlatCopy(src, fn) {
+    var dup = src.duplicate('idbooth_copy', true);
+    try {
+        if (dup.bitsPerChannel !== BitsPerChannelType.EIGHT) dup.bitsPerChannel = BitsPerChannelType.EIGHT;
+        if (dup.mode !== DocumentMode.RGB) dup.changeMode(ChangeMode.RGB);
+        return fn(dup);
+    } finally {
+        dup.close(SaveOptions.DONOTSAVECHANGES);
+        app.activeDocument = src;
+    }
+}
+
+// Save the finished photo (active document) as PNG to path.
+function idb_exportPng(path) {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';
         var src = app.activeDocument;
-        var dup = src.duplicate('idbooth_export', true); // merged copy
+        var size = idb_px(function () {
+            return idb_withFlatCopy(src, function (dup) {
+                var opts = new PNGSaveOptions();
+                opts.compression = 6;
+                opts.interlaced = false;
+                dup.saveAs(new File(path), opts, true, Extension.LOWERCASE);
+                return { w: dup.width.as('px'), h: dup.height.as('px') };
+            });
+        });
+        return idb_json({ ok: true, path: path, width: size.w, height: size.h });
+    } catch (e) { return idb_err(e); }
+}
+
+// ----------------------------- PRINT SHEET -----------------------------
+
+// Open an image as an 8-bit RGB document (logo, QR, finished photo).
+function idb_openRgb(path) {
+    var d = app.open(new File(path));
+    if (d.mode !== DocumentMode.RGB) d.changeMode(ChangeMode.RGB);
+    if (d.bitsPerChannel !== BitsPerChannelType.EIGHT) d.bitsPerChannel = BitsPerChannelType.EIGHT;
+    if (d.layers.length > 1) d.mergeVisibleLayers();
+    return d;
+}
+
+// Copy the only layer of src into sheet, with its top-left corner at (x, y).
+function idb_placeLayer(src, sheet, x, y) {
+    app.activeDocument = src;
+    var dup = src.activeLayer.duplicate(sheet, ElementPlacement.PLACEATBEGINNING);
+    app.activeDocument = sheet;
+    var b = dup.bounds;
+    dup.translate(UnitValue(Math.round(x) - b[0].as('px'), 'px'), UnitValue(Math.round(y) - b[1].as('px'), 'px'));
+    return dup;
+}
+
+function idb_strokeRect(sheet, x, y, w, h, hex, width) {
+    var layer = sheet.artLayers.add();
+    idb_selectRect(sheet, { left: x, top: y, right: x + w, bottom: y + h });
+    var c = idb_hexToRgb(hex);
+    var col = new SolidColor();
+    col.rgb.red = c.r; col.rgb.green = c.g; col.rgb.blue = c.b;
+    sheet.selection.stroke(col, width, StrokeLocation.INSIDE, ColorBlendMode.NORMAL, 100, false);
+    sheet.selection.deselect();
+    return layer;
+}
+
+// Same layout as the web app's PrintPreview: 130 x 180 mm at 300 DPI, photos from 5 mm
+// below the top edge, a 15 mm footer with the logo on the left and the QR on the right.
+// o = { photoPath, id, quantity, layout: { cols, photoW_mm, photoH_mm, rotated, maxOnSheet },
+//       logoPath, qrPath, outDir }
+function idb_buildSheets(o) {
+    try {
+        var made = [];
+        idb_px(function () {
+            var DPI = 300, MM = DPI / 25.4;
+            var L = o.layout;
+            var SW = Math.ceil(130 * MM), SH = Math.ceil(180 * MM);
+            var cellW = L.photoW_mm * MM, cellH = L.photoH_mm * MM;
+            var startX = (SW - L.cols * cellW) / 2, startY = 5 * MM;
+            var footerY = SH - 15 * MM;
+            var sheets = Math.max(1, Math.ceil(o.quantity / L.maxOnSheet));
+
+            // The photo, sized (and turned) once to fit a cell.
+            var photo = idb_openRgb(o.photoPath);
+            photo.flatten();
+            if (L.rotated) photo.rotateCanvas(-90);
+            photo.resizeImage(UnitValue(Math.round(cellW), 'px'), UnitValue(Math.round(cellH), 'px'), DPI, ResampleMethod.BICUBIC);
+
+            var logo = null, qr = null;
+            if (o.logoPath) {
+                logo = idb_openRgb(o.logoPath);
+                var lh = Math.round(10 * MM);
+                var lw = Math.round(logo.width.as('px') * lh / logo.height.as('px'));
+                logo.resizeImage(UnitValue(lw, 'px'), UnitValue(lh, 'px'), DPI, ResampleMethod.BICUBIC);
+            }
+            if (o.qrPath) {
+                qr = idb_openRgb(o.qrPath);
+                var qs = Math.round(12 * MM);
+                qr.resizeImage(UnitValue(qs, 'px'), UnitValue(qs, 'px'), DPI, ResampleMethod.NEARESTNEIGHBOR);
+            }
+
+            try {
+                for (var s = 0; s < sheets; s++) {
+                    var count = Math.min(L.maxOnSheet, o.quantity - s * L.maxOnSheet);
+                    var name = o.id + '_to_in_' + (s + 1);
+                    var sheet = app.documents.add(UnitValue(SW, 'px'), UnitValue(SH, 'px'), DPI, name,
+                        NewDocumentMode.RGB, DocumentFill.WHITE);
+
+                    for (var i = 0; i < count; i++) {
+                        var x = startX + (i % L.cols) * cellW;
+                        var y = startY + Math.floor(i / L.cols) * cellH;
+                        idb_placeLayer(photo, sheet, x, y);
+                        idb_strokeRect(sheet, Math.round(x), Math.round(y), Math.round(cellW), Math.round(cellH), '#d1d5db', 2);
+                    }
+
+                    // Footer: black rule, logo left, QR right.
+                    var rule = sheet.artLayers.add();
+                    idb_selectRect(sheet, { left: 0, top: Math.round(footerY), right: SW, bottom: Math.round(footerY) + 2 });
+                    var black = new SolidColor();
+                    black.rgb.red = 0; black.rgb.green = 0; black.rgb.blue = 0;
+                    sheet.selection.fill(black);
+                    sheet.selection.deselect();
+                    if (logo) idb_placeLayer(logo, sheet, 5 * MM, footerY + 2.5 * MM);
+                    if (qr) idb_placeLayer(qr, sheet, SW - 17 * MM, footerY + 1.5 * MM);
+
+                    app.activeDocument = sheet;
+                    sheet.flatten();
+                    var saved = '';
+                    if (o.outDir) {
+                        var f = new File(o.outDir + '/' + name + '.jpg');
+                        var jo = new JPEGSaveOptions();
+                        jo.quality = 12;
+                        jo.embedColorProfile = true;
+                        sheet.saveAs(f, jo, true, Extension.LOWERCASE);
+                        saved = f.fsName;
+                    }
+                    made.push({ name: name, count: count, saved: saved });
+                }
+            } finally {
+                photo.close(SaveOptions.DONOTSAVECHANGES);
+                if (logo) logo.close(SaveOptions.DONOTSAVECHANGES);
+                if (qr) qr.close(SaveOptions.DONOTSAVECHANGES);
+            }
+            // Leave the first sheet in front, ready to print.
+            for (var k = 0; k < app.documents.length; k++) {
+                if (app.documents[k].name === made[0].name) { app.activeDocument = app.documents[k]; break; }
+            }
+        });
+        return idb_json({ ok: true, sheets: made });
+    } catch (e) { return idb_err(e); }
+}
+
+// Photoshop's Print dialog for the active document: choose the printer there.
+function idb_print() {
+    try {
+        if (!app.documents.length) return 'ERR:NO_DOC';
         try {
-            if (dup.bitsPerChannel !== BitsPerChannelType.EIGHT) dup.bitsPerChannel = BitsPerChannelType.EIGHT;
-            if (dup.mode !== DocumentMode.RGB) dup.changeMode(ChangeMode.RGB);
-            var opts = new JPEGSaveOptions();
-            opts.quality = quality;
-            opts.embedColorProfile = true;
-            opts.formatOptions = FormatOptions.STANDARDBASELINE;
-            opts.matte = MatteType.NONE;
-            dup.saveAs(new File(path), opts, true, Extension.LOWERCASE);
-        } finally {
-            dup.close(SaveOptions.DONOTSAVECHANGES);
-            app.activeDocument = src;
+            executeAction(charIDToTypeID('Prnt'), new ActionDescriptor(), DialogModes.ALL);
+        } catch (e) {
+            // Cancelling the dialog throws "User cancelled": not an error.
+            if (String(e).indexOf('cancel') < 0 && e.number !== 8007) throw e;
         }
-        return idb_json({ ok: true, path: path });
+        return idb_json({ ok: true });
     } catch (e) { return idb_err(e); }
 }

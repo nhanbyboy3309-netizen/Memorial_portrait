@@ -1,11 +1,12 @@
 @echo off
 rem ID Booth (CEP) - installer for Photoshop on Windows. No admin rights needed.
 setlocal
-set "DEST=%APPDATA%\Adobe\CEP\extensions\com.memorialportrait.idbooth.cep"
+set "DEST=%APPDATA%\Adobe\CEP\extensions\com.idphotobooth.booth.cep"
 
 echo Installing ID Booth to:
 echo   %DEST%
 if exist "%DEST%" rmdir /s /q "%DEST%"
+if exist "%APPDATA%\Adobe\CEP\extensions\com.memorialportrait.idbooth.cep" rmdir /s /q "%APPDATA%\Adobe\CEP\extensions\com.memorialportrait.idbooth.cep"
 mkdir "%DEST%"
 xcopy "%~dp0CSXS" "%DEST%\CSXS\" /e /i /y /q >nul
 xcopy "%~dp0jsx" "%DEST%\jsx\" /e /i /y /q >nul

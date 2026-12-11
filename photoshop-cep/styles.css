@@ -115,3 +115,70 @@ button.active { background-color: #d7373f; border-color: #d7373f; color: #fff; }
   padding: 12px;
   margin: 8px 0;
 }
+
+/* ---------- v2: header, tabs, sizes, backgrounds, webcam ---------- */
+header { display: flex; align-items: center; justify-content: space-between; padding-bottom: 4px; }
+.brand { font-weight: bold; font-size: 14px; }
+.badge { font-size: 10px; padding: 2px 6px; border-radius: 8px; background: rgba(128, 128, 128, 0.25); }
+.badge.on { color: #fff; background: #2d9d78; }
+.badge.off { color: #fff; background: #8a5a00; }
+
+.tabs, .seg { display: flex; margin: 2px 0 6px; }
+.tabs button, .seg button { flex: 1 1 0; border-radius: 0; margin: 0; padding: 5px 4px; }
+.tabs button:first-child, .seg button:first-child { border-radius: 3px 0 0 3px; }
+.tabs button:last-child, .seg button:last-child { border-radius: 0 3px 3px 0; }
+.tabs button.active, .seg button.active { background-color: #1473e6; border-color: #1473e6; color: #fff; }
+.seg button { font-weight: bold; font-size: 13px; }
+.tabpane { margin-top: 4px; }
+.tabpane > * + * { margin-top: 4px; }
+button.wide + button.wide { margin-top: 6px; }
+
+.bg-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.bg-item { display: flex; align-items: center; padding: 3px 6px; font-size: 11px; max-width: 100%; }
+.bg-item.active { border-color: #1473e6; box-shadow: 0 0 0 1px #1473e6 inset; }
+.bg-item span + span { margin-left: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.swatch { display: inline-block; flex: 0 0 auto; width: 14px; height: 14px; border-radius: 3px; border: 1px solid rgba(128, 128, 128, 0.8); }
+.swatch.original { background: linear-gradient(135deg, #b98b5e 0 50%, #6b8e5a 50% 100%); }
+#bgActions .row .swatch { width: 18px; height: 22px; }
+
+.inline-check { margin: 0 10px 0 0; }
+
+.cam-box {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-top: 6px;
+  background: #000;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.cam-box video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+.cam-frame {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  border: 2px solid #34d399;
+  box-shadow: 0 0 0 999px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+.cam-oval {
+  position: absolute;
+  left: 22%;
+  right: 22%;
+  top: 12%;
+  height: 58%;
+  border: 2px dashed rgba(255, 255, 255, 0.7);
+  border-radius: 50%;
+}
+.cam-count {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 64px;
+  font-weight: bold;
+  color: #fff;
+  text-shadow: 0 0 12px #000;
+}

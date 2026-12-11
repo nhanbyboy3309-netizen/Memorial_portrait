@@ -1,47 +1,82 @@
-# ID Booth (CEP): panel cho Photoshop 2019–2024
+# ID Booth: panel Photoshop cho ID Photo Booth (bản offline, không dùng AI)
 
-Bản CEP (panel HTML đời cũ) của ID Booth. Tính năng giống bản UXP trong `../photoshop-plugin/`, nhưng **không cần Creative Cloud hay UXP Developer Tool**: chỉ chép thư mục và bật một khoá registry.
+Panel CEP cho Photoshop 2019–2024 (đã nhắm Photoshop 2022), đi kèm web app
+[ID Photo Booth](https://github.com/nhanbyboy3309-netizen/ID-photobooth) (`https://idphotomoments.ai.studio/`).
+Chỉnh ảnh bằng Photoshop thay cho AI, rồi đẩy ảnh đã chỉnh lên **cùng hệ thống** với web app:
+cùng Apps Script, cùng Sheet, cùng thư mục Drive, cùng dãy mã `IPddmmyyNNN`, và QR giống hệt.
 
-Chạy được trên Photoshop CC 2019 (20.0) đến 2024. Adobe đang dần bỏ CEP, nên các bản Photoshop mới về sau có thể không còn hỗ trợ.
+## Quy trình
+
+1. **Ảnh chụp**
+   - **Máy ảnh** (Canon): chụp bằng EOS Utility (*Remote Shooting*), hoặc digiCamControl, rồi lưu vào một thư mục. Chọn thư mục đó và bấm **Bắt đầu nhận ảnh**: ảnh mới tự mở trong Photoshop. Nút 📷 gửi lệnh chụp tới digiCamControl (cài URL trong ⚙).
+   - **Webcam**: chọn webcam (máy Canon dùng *EOS Webcam Utility* cũng hiện ở đây), bấm **Bật**, căn mặt vào khung rồi bấm **Chụp**. Có tuỳ chọn đếm ngược 3 giây.
+   - **Mở ảnh**: chọn ảnh có sẵn trên máy.
+2. **Khổ ảnh & nền**: 3×4, 4×6, 5×5 (tỉ lệ giống app). Danh sách màu nền **đọc từ cấu hình của web app** (trang Admin › Nền), nên sửa trên app là panel tự cập nhật. Thêm lựa chọn *Giữ nền gốc*. **Số lượng** ảnh in quyết định số tờ.
+3. **Chỉnh ảnh**: panel đặt khung đúng tỉ lệ. Kéo khung rồi bấm **Cắt & chạy action**. Thứ tự xử lý:
+   - cắt theo khung (tự chỉnh lại cho đúng tỉ lệ),
+   - nền đã gắn Action: đổi cỡ, rồi chạy Action đó,
+   - nền **chưa** gắn Action: tự tách nền bằng *Select Subject* (offline), tạo mặt nạ và lớp màu nền, rồi đổi cỡ. Mặt nạ vẫn giữ nguyên để bạn sửa tay,
+   - cuối cùng chạy *Action chỉnh ảnh chung* (nếu có).
+
+   Sau đó bạn chỉnh tay tuỳ ý trong Photoshop. Tích **Tự động** thì ảnh vào là được cắt giữa và chạy ngay.
+4. **Hoàn tất & đồng bộ**: panel xuất PNG rồi gọi `savePhoto` của Apps Script. Kết quả:
+   - mã mới `IP…`, ảnh lưu trên Drive và Sheet,
+   - `settings` ghi đúng kiểu `PhotoSettings` của app (size, background, backgroundHex, printQuantity…), nên ảnh hiện trong thư viện của app, mở được qua QR và in lại được từ app,
+   - QR là `https://idphotomoments.ai.studio/?photoId=IP…`.
+
+   Bấm Hoàn tất lần nữa trên cùng ảnh (sau khi chỉnh thêm) sẽ **ghi đè đúng mã cũ**, không cấp mã mới.
+5. **In ảnh**: **Tạo tờ in 13×18** dựng tờ 130×180 mm, 300 DPI, đúng bố cục của app:
+
+   | Khổ | Xếp trên tờ |
+   | --- | --- |
+   | 3×4 | 16 ảnh (4×4) |
+   | 4×6 | 8 ảnh (2×4, xoay ngang) |
+   | 5×5 | 6 ảnh (2×3) |
+
+   Chân tờ cao 15 mm, logo bên trái, QR bên phải (bật/tắt theo *printShowLogo* / *printShowQr* của app). Số lượng lớn thì tạo nhiều tờ. **In…** mở hộp thoại Print của Photoshop để chọn máy in.
 
 ## Cài trên Windows
 
-1. Giải nén, có thư mục `photoshop-cep`.
-2. Tắt Photoshop.
-3. Nhấp đúp **`install-windows.bat`**. File này:
-   - chép panel vào `%APPDATA%\Adobe\CEP\extensions\com.memorialportrait.idbooth.cep`,
-   - bật `PlayerDebugMode` (cho phép panel không ký số) trong `HKEY_CURRENT_USER\Software\Adobe\CSXS.9`–`CSXS.12`.
-   Không cần quyền admin.
-4. Mở Photoshop, vào **Window › Extensions (legacy) › ID Booth**.
+1. Tắt Photoshop.
+2. Giải nén, vào thư mục `photoshop-cep`, nhấp đúp **`install-windows.bat`**. Không cần quyền admin. File này:
+   - chép panel vào `%APPDATA%\Adobe\CEP\extensions\com.idphotobooth.booth.cep`,
+   - bật `PlayerDebugMode` trong `HKCU\Software\Adobe\CSXS.9`–`CSXS.12`,
+   - gỡ bản ID Booth cũ (nếu có).
+3. Mở Photoshop, vào **Window › Extensions (legacy) › ID Booth**.
 
-Gỡ: chạy `uninstall-windows.bat`.
+Gỡ: chạy `uninstall-windows.bat`. macOS: chạy `install-mac.command`.
 
-## Cài trên macOS
+## Cài đặt (⚙)
 
-Nhấp đúp `install-mac.command` (lần đầu có thể phải chuột phải › Open), rồi mở lại Photoshop.
+| Mục | Mặc định |
+| --- | --- |
+| URL Apps Script | Bằng `googleScriptUrl` của web app (`…AKfycbwnM2El…/exec`) |
+| Địa chỉ web app (QR) | `https://idphotomoments.ai.studio/` |
+| Action theo màu nền | Để trống thì tự tách nền bằng Select Subject |
+| Action chỉnh ảnh chung | Không chạy |
+| Thư mục lưu trên máy | Tuỳ chọn: lưu `IP….png` và các tờ in `IP…_to_in_N.jpg` |
+| URL lệnh chụp | Tuỳ chọn, cho digiCamControl |
 
-## Dùng
+Bấm **Kiểm tra & đồng bộ cấu hình** để lấy lại màu nền, logo và cài đặt in từ web app.
 
-Giống bản UXP:
+**Action không được có bước *Save* hay *Close*: panel tự lưu.**
 
-1. **Nhận ảnh**: chọn thư mục mà phần mềm chụp (EOS Utility, digiCamControl, Camera Windows…) lưu ảnh vào, bấm **Bắt đầu theo dõi**. Ảnh mới sẽ tự mở trong Photoshop, kèm khung đúng tỉ lệ.
-2. **Tỉ lệ & xử lý**: chọn khổ ảnh, DPI và Action. Kéo khung (vùng chọn) tới chỗ đẹp, bấm **Cắt & chạy action**. Tích *Tự động…* thì ảnh mới vào là được xử lý ngay.
-3. **Lưu & QR**: bấm **Lưu, tải lên Drive & tạo QR**. Panel xuất JPEG, gửi lên Google Apps Script (action `savePhoto`), nhận mã `MPddmmyyNNN` và hiện mã QR lớn cho khách quét.
+## Gợi ý ghi Action đổi nền
 
-Trong **⚙ Cài đặt**: URL Apps Script (kết thúc bằng `/exec`), mẫu link QR (`{driveLink}` hoặc `https://…/?photoId={id}`), thư mục lưu ảnh thành phẩm, URL lệnh chụp (tuỳ chọn).
-
-Action không được có bước *Save* hay *Close*: panel tự lưu.
+Nếu muốn đổi nền chất lượng cao hơn chế độ tự động, ghi một Action cho mỗi màu nền:
+*Select › Subject*, *Select and Mask* (tinh chỉnh tóc), *Output: Layer Mask*, tạo *Solid Color* đúng mã màu, rồi kéo lớp màu xuống dưới.
+Sau đó gắn Action vào màu nền tương ứng trong ⚙.
 
 ## Không thấy panel?
 
-- Menu **Window › Extensions (legacy)** không có hoặc bị mờ: bản Photoshop đã bị gỡ phần CEP. Khi đó dùng cách khác (script `.jsx`).
-- Có menu nhưng không có **ID Booth**: kiểm tra thư mục `%APPDATA%\Adobe\CEP\extensions\com.memorialportrait.idbooth.cep\CSXS\manifest.xml` có tồn tại không, rồi chạy lại `install-windows.bat` và khởi động lại Photoshop.
-- Panel trắng trơn: bấm chuột phải vào panel › *Reload*, hoặc mở lại Photoshop.
+- Không có **Window › Extensions (legacy)**: bản Photoshop đã bị gỡ phần CEP.
+- Có menu nhưng không có ID Booth: tắt Photoshop, chạy lại `install-windows.bat`.
+- Webcam không bật: kiểm tra phần mềm khác (Zoom, EOS Webcam Utility…) có đang chiếm webcam không.
 
 ## Cấu trúc
 
 | File | Vai trò |
 | --- | --- |
-| `CSXS/manifest.xml` | Khai báo panel, bật Node.js trong panel |
-| `index.html`, `styles.css`, `js/main.js` | Giao diện, theo dõi thư mục, tải lên Drive, QR |
-| `jsx/host.jsx` | ExtendScript chạy trong Photoshop: mở ảnh, đặt khung, cắt, đổi cỡ, chạy Action, xuất JPEG |
+| `CSXS/manifest.xml` | Khai báo panel, bật Node.js và webcam |
+| `index.html`, `styles.css`, `js/main.js` | Giao diện, nhận ảnh, webcam, đồng bộ ID Photo Booth, QR |
+| `jsx/host.jsx` | ExtendScript: mở ảnh, khung, cắt, tách nền, Action, xuất PNG, tờ in, hộp thoại Print |
