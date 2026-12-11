@@ -32,7 +32,7 @@ cùng Apps Script, cùng Sheet, cùng thư mục Drive, cùng dãy mã `IPddmmyy
 
 ### Các lớp được giữ nguyên
 
-- Mỗi ảnh hoàn tất được lưu thêm bản **`IP….psd` đủ lớp** (Nguoi + mặt nạ, Nen, các lớp Mau, nhóm Lam dep da...). Ảnh nhỏ được cắt từ bản PSD này của ảnh lớn, nên các lớp đã chỉnh vẫn còn.
+- Mỗi ảnh hoàn tất được lưu thêm bản **`IP….psd` đủ lớp** (Nguoi + mặt nạ, Nen, các lớp Mau, lớp Lam dep da...). Ảnh nhỏ được cắt từ bản PSD này của ảnh lớn, nên các lớp đã chỉnh vẫn còn.
 - **Tờ in không bị gộp lớp.** Mỗi ảnh là một **Smart Object** chứa nguyên các lớp đã chỉnh, ảnh cùng cỡ nằm chung nhóm `Anh 4x6 - IP…`. Các bản sao dùng chung nội dung: nhấp đúp vào một ảnh, sửa, lưu (Ctrl+S) thì mọi bản sao cùng cập nhật. Đường cắt nằm ở lớp `Duong cat`; logo, đường kẻ và QR nằm trong nhóm `Chan trang`.
 - Nếu có chọn thư mục lưu, tờ in được lưu cả `…_to_in_N.psd` (đủ lớp) và `.jpg`.
 
@@ -56,9 +56,12 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
 - Chỉnh các thanh trượt, hoặc bấm **Lấy từ ảnh đang chỉnh**, rồi bấm **Lưu thông số**.
 
 **Làm đẹp da (người dùng tự tô)**:
-- Bấm **🖌 Tạo lớp & tô da**. Panel tạo nhóm *Lam dep da* (*Dust & Scratches* xoá mụn + *High Pass đảo ngược* làm mịn) với **mặt nạ đen**, nên ảnh chưa thay đổi gì. Rồi panel chọn sẵn cọ trắng.
-- Tô trắng lên vùng da bằng cọ mềm. Nhấn **X** để đổi sang đen, xoá chỗ tô lố.
-- Quá mịn thì giảm Opacity của nhóm.
+- Bấm **🖌 Tạo lớp tô da** (hoặc **✨ Làm đẹp da** trong hộp hỏi sau khi cắt). Panel tạo **một lớp** *Lam dep da* (xoá mụn nhẹ + làm mịn kiểu *High Pass đảo ngược*, giữ lỗ chân lông) có **mặt nạ đen**: ảnh chưa đổi gì cho tới khi tô.
+- Panel tự chọn mặt nạ của lớp, cọ mềm, màu trắng, và hiện thanh **Tô da**:
+  - **🖌 Tô da**: rê chuột trên ảnh trong Photoshop, tô lên má, trán, mũi, cằm. Không tô mắt, chân mày, môi, tóc: chỗ đó giữ nguyên nét.
+  - **⌫ Xoá chỗ tô**: tô lên chỗ bị lố để trả lại ảnh gốc.
+  - **Cỡ cọ**, **Độ mạnh** (độ mờ đục của lớp, chỉnh sau khi tô vẫn được).
+  - **👁 Giữ để xem ảnh trước khi làm đẹp**.
 - Nút **🩹 Chấm mụn** chọn Spot Healing Brush để xoá nốt mụn to.
 - Tích *Tạo sẵn lớp làm đẹp da khi cắt* (trong *Action theo màu nền*) để lớp có sẵn ngay sau khi cắt.
 

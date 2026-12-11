@@ -91,6 +91,8 @@ const DEFAULTS = {
   beautySmooth: 50,
   beautyBlemish: 50,
   beautyAuto: false,
+  brushSize: 0, // 0: theo cỡ ảnh
+  skinStrength: 80,
   colorMode: 'auto',  // 'auto': thông số admin | 'manual': chỉnh tay bằng thanh trượt
   colorPreset: { brightness: 0, contrast: 0, vibrance: 0, saturation: 0, warmth: 0 },
 };
@@ -726,6 +728,9 @@ async function processCurrent() {
     const r = await host('idb_process', o);
     if (isBig) session.bigColor = { ...session.color };
     if (isBig && o.beauty && r.ran && r.ran.includes('Lop lam dep da')) session.beauty = o.beauty;
+    // Lớp tô da: tạo sẵn ở ảnh lớn, hoặc có sẵn trong ảnh nhỏ cắt từ PSD của ảnh lớn.
+    painting = (r.ran && r.ran.includes('Lop lam dep da')) || (!isBig && session.beauty) ? { paint: true } : null;
+    renderPaint();
     session.phase = 'ask';
     const done = 'Ảnh ' + label(line) + ' đã xử lý' + (r.ran && r.ran.length ? ' (' + r.ran.join(' → ') + ')' : '') + '.';
     setStatus(done, 'ok');
@@ -1056,14 +1061,56 @@ function lockAdmin() {
 
 // ----------------------------- LÀM ĐẸP DA -----------------------------
 
+// ----- Tô da: lớp "Lam dep da" có mặt nạ đen, người dùng tô trắng lên vùng da -----
+let painting = null; // { paint: true|false } khi đang có lớp tô da trên ảnh đang mở
+
 async function beautyActive() {
   await run('Lỗi làm đẹp da', async () => {
     setStatus('Đang tạo lớp làm đẹp da…');
     const r = await host('idb_beauty', settings.beautySmooth, settings.beautyBlemish);
     if (!r.ran) return setStatus('Mịn da và Xoá mụn đang ở 0: không có gì để làm.', 'error');
     if (session && session.idx === 0) session.beauty = { smooth: settings.beautySmooth, blemish: settings.beautyBlemish };
-    setStatus('Đã chọn cọ trắng: tô lên vùng da (tránh mắt, chân mày, tóc). Nhấn X để đổi sang đen và xoá chỗ tô lố.', 'ok');
+    painting = { paint: true };
+    if (settings.brushSize) await host('idb_skin', { size: settings.brushSize });
+    else if (r.brush) settings.brushSize = r.brush;
+    await host('idb_skin', { strength: settings.skinStrength });
+    renderPaint();
+    setStatus('Sẵn sàng tô: rê chuột trên ảnh trong Photoshop, tô lên vùng da (má, trán, mũi, cằm).', 'ok');
   });
+}
+
+async function setPaint(paint) {
+  await run('Không chọn được cọ', async () => {
+    await host('idb_skin', { paint, size: settings.brushSize || 0 });
+    painting = { paint };
+    renderPaint();
+    setStatus(paint ? 'Cọ TÔ DA: tô lên vùng da.' : 'Cọ XOÁ: tô lên chỗ bị lố (mắt, tóc, viền) để trả lại ảnh gốc.', 'ok');
+  });
+}
+
+function renderPaint() {
+  $('paintBar').classList.toggle('hidden', !painting);
+  $('beautyHint').classList.toggle('hidden', !!painting);
+  $('beautyBtn').textContent = painting ? '↺ Tạo lại lớp tô da' : '🖌 Tạo lớp tô da';
+  document.querySelectorAll('#paintSeg button').forEach((b) =>
+    b.classList.toggle('active', !!painting && (b.dataset.paint === '1') === painting.paint));
+  $('brushSize').value = settings.brushSize || 40;
+  $('brushSizeVal').textContent = settings.brushSize || 'tự';
+  $('skinStrength').value = settings.skinStrength;
+  $('skinStrengthVal').textContent = settings.skinStrength;
+}
+
+const skinSend = {};
+function sendSkinDebounced(key, o) {
+  clearTimeout(skinSend[key]);
+  skinSend[key] = setTimeout(() => {
+    host('idb_skin', o).catch((e) => setStatus('Lỗi tô da: ' + errMsg(e), 'error'));
+  }, 150);
+}
+
+async function compareSkin(on) {
+  if (!painting) return;
+  try { await host('idb_skin', { compare: on }); } catch (e) { /* bỏ qua */ }
 }
 
 async function spotHeal() {
@@ -1220,6 +1267,7 @@ function initForm() {
   $('beautyBlemish').value = settings.beautyBlemish;
   $('beautyAuto').checked = !!settings.beautyAuto;
   showBeautyValues();
+  renderPaint();
   renderColorMode();
   renderOrder();
   showPaths();
@@ -1265,6 +1313,24 @@ function bind() {
 
   $('askFinish').addEventListener('click', finishCurrent);
   $('askManual').addEventListener('click', chooseManual);
+  $('askBeauty').addEventListener('click', async () => { chooseManual(); await beautyActive(); });
+  document.querySelectorAll('#paintSeg button').forEach((b) =>
+    b.addEventListener('click', () => setPaint(b.dataset.paint === '1')));
+  $('brushSize').addEventListener('input', () => {
+    settings.brushSize = parseInt($('brushSize').value, 10) || 40;
+    $('brushSizeVal').textContent = settings.brushSize;
+    persist();
+    sendSkinDebounced('size', { size: settings.brushSize });
+  });
+  $('skinStrength').addEventListener('input', () => {
+    settings.skinStrength = parseInt($('skinStrength').value, 10) || 0;
+    $('skinStrengthVal').textContent = settings.skinStrength;
+    persist();
+    sendSkinDebounced('strength', { strength: settings.skinStrength });
+  });
+  const cmp = $('compareBtn');
+  cmp.addEventListener('mousedown', () => compareSkin(true));
+  ['mouseup', 'mouseleave'].forEach((ev) => cmp.addEventListener(ev, () => compareSkin(false)));
   $('askRecrop').addEventListener('click', recrop);
 
   $('autoBg').addEventListener('change', () => { settings.autoBg = $('autoBg').checked; persist(); });

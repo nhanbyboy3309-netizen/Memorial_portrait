@@ -350,11 +350,52 @@ function idb_color(v) {
 
 // ----------------------------- SKIN RETOUCH (painted by hand) -----------------------------
 
-// Builds the retouch layers in a group "Lam dep da" whose mask hides everything, then hands
-// the user a white brush: the effect only appears where they paint over the skin.
-//  - "Xoa mun": merged copy + Dust & Scratches (removes small spots),
-//  - "Lam min da": inverted High Pass in Vivid Light (smooths, keeps skin texture).
-// smooth, blemish: 0-100. Radii follow the image size. Running it again replaces the group.
+// smooth, blemish: 0-100. Radii follow the image size. Running it again replaces the layer.
+var IDB_SKIN = 'Lam dep da';
+
+function idb_layerHasMask() {
+    var r = new ActionReference();
+    r.putEnumerated(charIDToTypeID('Lyr '), charIDToTypeID('Ordn'), charIDToTypeID('Trgt'));
+    var d = executeActionGet(r);
+    var k = stringIDToTypeID('hasUserMask');
+    return d.hasKey(k) && d.getBoolean(k);
+}
+
+// Target the layer mask of the active layer (so painting goes on the mask, not on the pixels).
+function idb_targetMask() {
+    var d = new ActionDescriptor();
+    var r = new ActionReference();
+    r.putEnumerated(charIDToTypeID('Chnl'), charIDToTypeID('Chnl'), charIDToTypeID('Msk '));
+    d.putReference(charIDToTypeID('null'), r);
+    d.putBoolean(charIDToTypeID('MkVs'), false);
+    executeAction(charIDToTypeID('slct'), d, DialogModes.NO);
+}
+
+// Soft round brush of the given diameter (px), hardness 0.
+function idb_brush(size) {
+    var d = new ActionDescriptor();
+    var r = new ActionReference();
+    r.putEnumerated(charIDToTypeID('Brsh'), charIDToTypeID('Ordn'), charIDToTypeID('Trgt'));
+    d.putReference(charIDToTypeID('null'), r);
+    var b = new ActionDescriptor();
+    b.putUnitDouble(charIDToTypeID('Dmtr'), charIDToTypeID('#Pxl'), size);
+    b.putUnitDouble(charIDToTypeID('Hrdn'), charIDToTypeID('#Prc'), 0);
+    d.putObject(charIDToTypeID('T   '), charIDToTypeID('Brsh'), b);
+    executeAction(charIDToTypeID('setd'), d, DialogModes.NO);
+}
+
+function idb_setColors(paint) {
+    var w = new SolidColor();
+    w.rgb.red = 255; w.rgb.green = 255; w.rgb.blue = 255;
+    var k = new SolidColor();
+    k.rgb.red = 0; k.rgb.green = 0; k.rgb.blue = 0;
+    app.foregroundColor = paint ? w : k;
+    app.backgroundColor = paint ? k : w;
+}
+
+// Skin retouch: ONE layer "Lam dep da" (blemish removal + skin smoothing baked in) with a
+// BLACK mask, so the photo is unchanged until the user paints white on the skin. Eyes, brows,
+// hair, lips keep all their detail because they are never painted.
 function idb_beautyOn(doc, smooth, blemish) {
     smooth = Math.max(0, Math.min(100, smooth || 0));
     blemish = Math.max(0, Math.min(100, blemish || 0));
@@ -362,70 +403,85 @@ function idb_beautyOn(doc, smooth, blemish) {
     var W = Math.min(doc.width.as('px'), doc.height.as('px'));
     try { doc.selection.deselect(); } catch (e) { }
 
-    var old = idb_findTop(doc, 'Lam dep da');
+    var old = idb_findTop(doc, IDB_SKIN);
     if (old) old.remove();
 
-    // Colour layers stay above the retouch so the sliders keep working on the painted skin:
-    // hide them while taking the merged copy.
+    // Merged copy of the photo without the colour layers (they stay on top and keep working).
     var colorLayers = [];
     for (var c = 0; c < IDB_COLOR.length; c++) {
         var cl = idb_findTop(doc, IDB_COLOR[c].name);
         if (cl && cl.visible) { cl.visible = false; colorLayers.push(cl); }
     }
-
     doc.activeLayer = doc.layers[0];
     var sd = new ActionDescriptor();
     sd.putBoolean(charIDToTypeID('Dplc'), true);
     executeAction(charIDToTypeID('MrgV'), sd, DialogModes.NO);
     var base = doc.activeLayer;
-    base.name = 'Xoa mun';
     for (var h = 0; h < colorLayers.length; h++) colorLayers[h].visible = true;
 
     if (blemish > 0) {
-        var r = Math.max(1, Math.round(W / 300 * (0.5 + blemish / 100)));
-        var th = Math.max(2, Math.round(24 - blemish / 100 * 20));
+        // Gentle: small radius, high threshold, so skin texture survives.
+        var r = Math.max(1, Math.round(W / 500 * (0.5 + blemish / 100)));
+        var th = Math.max(4, Math.round(40 - blemish * 0.3));
         base.applyDustAndScratches(r, th);
     }
-
-    var top = base;
     if (smooth > 0) {
+        // "Invert high pass": removes blotches, keeps fine pores (below the small blur radius).
         var hp = base.duplicate();
-        hp.name = 'Lam min da';
         doc.activeLayer = hp;
         hp.invert();
         hp.blendMode = BlendMode.VIVIDLIGHT;
         var hpR = Math.max(2, W / 70);
         hp.applyHighPass(hpR);
-        hp.applyGaussianBlur(Math.max(0.6, hpR / 3.5));
-        hp.opacity = Math.round(30 + smooth * 0.6);
-        top = hp;
+        hp.applyGaussianBlur(Math.max(0.5, hpR / 4));
+        hp.opacity = Math.round(20 + smooth * 0.6);
+        base = hp.merge();
     }
+    base.name = IDB_SKIN;
+    base.opacity = 80;
 
-    var group = doc.layerSets.add();
-    group.name = 'Lam dep da';
-    group.move(top, ElementPlacement.PLACEBEFORE);
-    base.move(group, ElementPlacement.INSIDE);
-    if (top !== base) top.move(group, ElementPlacement.INSIDE);
-    // Below the colour layers.
-    // doc.layers runs top to bottom: the last colour layer met is the lowest one.
+    // Below the colour layers (doc.layers runs top to bottom: the last colour layer met is the lowest).
     var lowest = null;
     for (var q = 0; q < doc.layers.length; q++) {
         for (var z = 0; z < IDB_COLOR.length; z++) if (doc.layers[q].name === IDB_COLOR[z].name) lowest = doc.layers[q];
     }
-    if (lowest) group.move(lowest, ElementPlacement.PLACEAFTER);
+    if (lowest) base.move(lowest, ElementPlacement.PLACEAFTER);
 
-    doc.activeLayer = group;
-    idb_addMask('HdAl'); // black mask: nothing changes until the user paints
+    doc.activeLayer = base;
+    idb_addMask('HdAl');
+    if (!idb_layerHasMask()) {
+        base.remove();
+        throw new Error('Khong tao duoc mat na cho lop lam dep da.');
+    }
+    idb_beginPaint(doc, true, Math.round(W / 12));
+    return { ran: true, brush: Math.round(W / 12) };
+}
 
-    // White soft brush on the mask.
-    var white = new SolidColor();
-    white.rgb.red = 255; white.rgb.green = 255; white.rgb.blue = 255;
-    var black = new SolidColor();
-    black.rgb.red = 0; black.rgb.green = 0; black.rgb.blue = 0;
-    app.foregroundColor = white;
-    app.backgroundColor = black;
+// Select the retouch layer's mask, the brush tool and white (paint) or black (erase).
+function idb_beginPaint(doc, paint, size) {
+    var layer = idb_findTop(doc, IDB_SKIN);
+    if (!layer) throw new Error('NO_SKIN_LAYER');
+    layer.visible = true;
+    doc.activeLayer = layer;
+    idb_targetMask();
     idb_selectTool('paintbrushTool');
-    return { ran: true };
+    if (size) { try { idb_brush(size); } catch (e) { } }
+    idb_setColors(paint);
+}
+
+// o = { paint: true|false, size: px|0, strength: 0..100|undefined, compare: true|false|undefined }
+function idb_skin(o) {
+    try {
+        if (!app.documents.length) return 'ERR:NO_DOC';
+        var doc = app.activeDocument;
+        var layer = idb_findTop(doc, IDB_SKIN);
+        if (!layer) return 'ERR:Chua co lop lam dep da. Bam "Tao lop to da" truoc.';
+        if (o.strength !== undefined) layer.opacity = Math.max(0, Math.min(100, o.strength));
+        if (o.compare !== undefined) { layer.visible = !o.compare; return idb_json({ ok: true }); }
+        if (o.paint !== undefined) idb_beginPaint(doc, o.paint, o.size || 0);
+        else if (o.size) { try { idb_brush(o.size); } catch (e) { } }
+        return idb_json({ ok: true, opacity: layer.opacity });
+    } catch (e) { return idb_err(e); }
 }
 
 function idb_beauty(smooth, blemish) {
@@ -433,7 +489,7 @@ function idb_beauty(smooth, blemish) {
         if (!app.documents.length) return 'ERR:NO_DOC';
         var doc = app.activeDocument;
         var r = idb_px(function () { return idb_beautyOn(doc, smooth, blemish); });
-        return idb_json({ ok: true, ran: r.ran });
+        return idb_json({ ok: true, ran: r.ran, brush: r.brush || 0 });
     } catch (e) { return idb_err(e); }
 }
 

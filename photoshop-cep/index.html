@@ -89,10 +89,21 @@
       <div class="slider-row"><span>Mịn da</span><input id="beautySmooth" type="range" min="0" max="100" step="5"><b id="beautySmoothVal"></b></div>
       <div class="slider-row"><span>Xoá mụn</span><input id="beautyBlemish" type="range" min="0" max="100" step="5"><b id="beautyBlemishVal"></b></div>
       <div class="row">
-        <button id="beautyBtn" class="grow">🖌 Tạo lớp &amp; tô da</button>
+        <button id="beautyBtn" class="primary grow">🖌 Tạo lớp tô da</button>
         <button id="spotBtn" class="grow" title="Spot Healing Brush: bấm lên nốt mụn to để xoá">🩹 Chấm mụn</button>
       </div>
-      <p class="hint">Tô <b>trắng</b> lên vùng da bằng cọ mềm (tránh mắt, chân mày, tóc). Nhấn <b>X</b> để đổi sang đen và xoá chỗ tô lố. Quá mịn: giảm Opacity nhóm “Lam dep da”.</p>
+      <!-- Hiện sau khi đã tạo lớp: tô tay trên ảnh trong Photoshop -->
+      <div id="paintBar" class="paint-bar hidden">
+        <div class="seg small-seg" id="paintSeg">
+          <button data-paint="1">🖌 Tô da</button>
+          <button data-paint="0">⌫ Xoá chỗ tô</button>
+        </div>
+        <div class="slider-row"><span>Cỡ cọ</span><input id="brushSize" type="range" min="5" max="200" step="1"><b id="brushSizeVal"></b></div>
+        <div class="slider-row"><span>Độ mạnh</span><input id="skinStrength" type="range" min="0" max="100" step="5"><b id="skinStrengthVal"></b></div>
+        <button id="compareBtn" class="wide" title="Giữ chuột để xem ảnh gốc">👁 Giữ để xem ảnh trước khi làm đẹp</button>
+        <p class="hint">Rê chuột <b>trên ảnh trong Photoshop</b> để tô lên má, trán, mũi, cằm. Không tô mắt, chân mày, môi, tóc: chỗ đó giữ nguyên nét. Tô lố thì chọn <b>⌫ Xoá chỗ tô</b> rồi tô lại chỗ đó.</p>
+      </div>
+      <p id="beautyHint" class="hint">Bấm <b>Tạo lớp tô da</b>: ảnh chưa đổi gì cho tới khi bạn tô lên vùng da.</p>
     </div>
 
     <button id="finishBtn" class="primary wide">✅ Hoàn tất</button>
@@ -166,7 +177,8 @@
       <h1 id="askTitle"></h1>
       <p id="askText"></p>
       <button id="askFinish" class="primary wide">✅ Hoàn tất</button>
-      <button id="askManual" class="wide">✋ Chỉnh tay trong Photoshop</button>
+      <button id="askManual" class="wide">✋ Chỉnh tay (màu, làm đẹp da)</button>
+      <button id="askBeauty" class="wide">✨ Làm đẹp da (tô vùng da)</button>
       <button id="askRecrop" class="wide">✂ Cắt lại (kéo khung)</button>
     </div>
   </div>
