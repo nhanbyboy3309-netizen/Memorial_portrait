@@ -55,6 +55,8 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
 - Mở khoá bằng mật khẩu admin của web app (`adminPassword` trong cấu hình).
 - Chỉnh các thanh trượt, hoặc bấm **Lấy từ ảnh đang chỉnh**, rồi bấm **Lưu thông số**.
 
+**Chỉnh màu chỉ áp lên người**: khi panel tách nền, lớp *Nguoi*, lớp *Lam dep da* và các lớp chỉnh màu nằm chung nhóm **Chinh nguoi** (chế độ Normal), lớp *Nen* ở ngoài, bên dưới. Vì vậy mọi chỉnh màu trong nhóm chỉ đổi màu người, không đổi màu nền. Nút **Curves / Levels / Selective Color** thêm lớp chỉnh tương ứng vào nhóm; chỉnh tiếp trong bảng *Properties*. Tự thêm lớp chỉnh trong Photoshop thì chọn một lớp trong nhóm trước, để lớp mới nằm trong nhóm.
+
 **Viền tách nền**: sau Select Subject, panel tự làm mịn viền (bán kính thông minh cho tóc, kéo viền vào một chút để không còn quầng màu nền cũ). Cần sửa thêm thì bấm **🪄 Sửa viền tách nền**: Photoshop mở *Select and Mask* trên mặt nạ lớp *Nguoi*; quét **Refine Edge Brush (R)** dọc viền tóc, chỉnh *Smooth / Shift Edge* nếu cần, rồi bấm OK.
 
 **Làm đẹp da (người dùng tự tô)**:

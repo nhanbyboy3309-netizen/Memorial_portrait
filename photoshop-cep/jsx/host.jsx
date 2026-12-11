@@ -264,6 +264,7 @@ function idb_replaceBackground(doc, hex) {
     executeAction(charIDToTypeID('Mk  '), fd, DialogModes.NO);
 
     doc.activeLayer.move(layer, ElementPlacement.PLACEAFTER);
+    idb_personGroup(doc);
     doc.activeLayer = layer;
 }
 
@@ -291,7 +292,7 @@ function idb_editMask() {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';
         var doc = app.activeDocument;
-        var layer = idb_findTop(doc, 'Nguoi');
+        var layer = idb_find(doc, 'Nguoi');
         if (!layer) return 'ERR:Anh nay chua tach nen bang panel (khong co lop Nguoi).';
         doc.activeLayer = layer;
         if (!idb_layerHasMask()) return 'ERR:Lop Nguoi khong co mat na.';
@@ -311,6 +312,88 @@ function idb_editMask() {
 function idb_findTop(doc, name) {
     for (var i = 0; i < doc.layers.length; i++) if (doc.layers[i].name === name) return doc.layers[i];
     return null;
+}
+
+// The person and everything that edits it live in one group "Chinh nguoi" with blend mode
+// NORMAL, so colour / Curves / Levels / Selective Color layers inside it change ONLY the
+// person, never the background ("Nen" stays outside, below the group).
+var IDB_PERSON = 'Chinh nguoi';
+
+// A layer at the top level or inside the person group.
+function idb_find(doc, name) {
+    var l = idb_findTop(doc, name);
+    if (l) return l;
+    var g = idb_findTop(doc, IDB_PERSON);
+    if (g && g.typename === 'LayerSet') {
+        for (var i = 0; i < g.layers.length; i++) if (g.layers[i].name === name) return g.layers[i];
+    }
+    return null;
+}
+
+// Returns the person group, making it if the photo was cut out by the panel ("Nguoi" layer).
+// null when the background was done another way (then edits stay at the top level).
+function idb_personGroup(doc) {
+    var g = idb_findTop(doc, IDB_PERSON);
+    if (g && g.typename === 'LayerSet') return g;
+    var person = idb_findTop(doc, 'Nguoi');
+    if (!person) return null;
+    var keep = doc.activeLayer;
+    g = doc.layerSets.add();
+    g.name = IDB_PERSON;
+    g.blendMode = BlendMode.NORMAL;
+    g.move(person, ElementPlacement.PLACEBEFORE);
+    person.move(g, ElementPlacement.INSIDE);
+    // Edits made before the group existed: skin layer, then colour layers (bottom to top).
+    var skin = idb_findTop(doc, IDB_SKIN);
+    if (skin) skin.move(g, ElementPlacement.INSIDE);
+    var cols = [];
+    for (var i = 0; i < doc.layers.length; i++) {
+        for (var c = 0; c < IDB_COLOR.length; c++) if (doc.layers[i].name === IDB_COLOR[c].name) cols.push(doc.layers[i]);
+    }
+    for (var j = cols.length - 1; j >= 0; j--) cols[j].move(g, ElementPlacement.INSIDE);
+    try { doc.activeLayer = keep; } catch (e) { }
+    return g;
+}
+
+// Where a new adjustment layer should go: on top of the person group, else on top of the document.
+function idb_activateTopForAdjust(doc) {
+    var g = idb_personGroup(doc);
+    doc.activeLayer = g ? g.layers[0] : doc.layers[0];
+}
+
+function idb_makeAdjust(name, cls, typeDesc) {
+    var d = new ActionDescriptor();
+    var r = new ActionReference();
+    r.putClass(charIDToTypeID('AdjL'));
+    d.putReference(charIDToTypeID('null'), r);
+    var l = new ActionDescriptor();
+    l.putString(charIDToTypeID('Nm  '), name);
+    l.putObject(charIDToTypeID('Type'), cls, typeDesc);
+    d.putObject(charIDToTypeID('Usng'), charIDToTypeID('AdjL'), l);
+    executeAction(charIDToTypeID('Mk  '), d, DialogModes.NO);
+}
+
+// Add a Curves / Levels / Selective Color layer that only changes the person; the user then
+// adjusts it in the Properties panel.
+function idb_addAdjust(kind) {
+    try {
+        if (!app.documents.length) return 'ERR:NO_DOC';
+        var doc = app.activeDocument;
+        var name = '';
+        idb_px(function () {
+            idb_activateTopForAdjust(doc);
+            var t = new ActionDescriptor();
+            t.putEnumerated(stringIDToTypeID('presetKind'), stringIDToTypeID('presetKindType'), stringIDToTypeID('presetKindDefault'));
+            if (kind === 'curves') { name = 'Curves'; idb_makeAdjust(name, charIDToTypeID('Crvs'), t); }
+            else if (kind === 'levels') { name = 'Levels'; idb_makeAdjust(name, charIDToTypeID('Lvls'), t); }
+            else if (kind === 'selectiveColor') {
+                name = 'Selective Color';
+                t.putEnumerated(charIDToTypeID('Mthd'), charIDToTypeID('CrcM'), charIDToTypeID('Rltv'));
+                idb_makeAdjust(name, charIDToTypeID('SlcC'), t);
+            } else throw new Error('Unknown adjustment: ' + kind);
+        });
+        return idb_json({ ok: true, name: name, person: !!idb_findTop(doc, IDB_PERSON) });
+    } catch (e) { return idb_err(e); }
 }
 
 // Add a mask to the active layer/group: 'RvlA' reveal all, 'HdAl' hide all, 'RvlS' reveal selection.
@@ -366,7 +449,7 @@ function idb_colorOn(doc, v) {
         var def = IDB_COLOR[i];
         var nonZero = false;
         for (var k = 0; k < def.keys.length; k++) if (Math.round(v[def.keys[k]] || 0) !== 0) nonZero = true;
-        var layer = idb_findTop(doc, def.name);
+        var layer = idb_find(doc, def.name);
         if (!layer && !nonZero) continue;
         var spec = def.build(v);
         if (layer) {
@@ -378,16 +461,8 @@ function idb_colorOn(doc, v) {
             sd.putObject(charIDToTypeID('T   '), spec[0], spec[1]);
             executeAction(charIDToTypeID('setd'), sd, DialogModes.NO);
         } else {
-            doc.activeLayer = doc.layers[0];
-            var d = new ActionDescriptor();
-            var r = new ActionReference();
-            r.putClass(charIDToTypeID('AdjL'));
-            d.putReference(charIDToTypeID('null'), r);
-            var l = new ActionDescriptor();
-            l.putString(charIDToTypeID('Nm  '), def.name);
-            l.putObject(charIDToTypeID('Type'), spec[0], spec[1]);
-            d.putObject(charIDToTypeID('Usng'), charIDToTypeID('AdjL'), l);
-            executeAction(charIDToTypeID('Mk  '), d, DialogModes.NO);
+            idb_activateTopForAdjust(doc);
+            idb_makeAdjust(def.name, spec[0], spec[1]);
         }
         changed++;
     }
@@ -459,16 +534,17 @@ function idb_beautyOn(doc, smooth, blemish) {
     var W = Math.min(doc.width.as('px'), doc.height.as('px'));
     try { doc.selection.deselect(); } catch (e) { }
 
-    var old = idb_findTop(doc, IDB_SKIN);
+    var group = idb_personGroup(doc);
+    var old = idb_find(doc, IDB_SKIN);
     if (old) old.remove();
 
     // Merged copy of the photo without the colour layers (they stay on top and keep working).
     var colorLayers = [];
     for (var c = 0; c < IDB_COLOR.length; c++) {
-        var cl = idb_findTop(doc, IDB_COLOR[c].name);
+        var cl = idb_find(doc, IDB_COLOR[c].name);
         if (cl && cl.visible) { cl.visible = false; colorLayers.push(cl); }
     }
-    doc.activeLayer = doc.layers[0];
+    doc.activeLayer = group ? group.layers[0] : doc.layers[0];
     var sd = new ActionDescriptor();
     sd.putBoolean(charIDToTypeID('Dplc'), true);
     executeAction(charIDToTypeID('MrgV'), sd, DialogModes.NO);
@@ -504,12 +580,18 @@ function idb_beautyOn(doc, smooth, blemish) {
     base.name = IDB_SKIN;
     base.opacity = 100;
 
-    // Below the colour layers (doc.layers runs top to bottom: the last colour layer met is the lowest).
-    var lowest = null;
-    for (var q = 0; q < doc.layers.length; q++) {
-        for (var z = 0; z < IDB_COLOR.length; z++) if (doc.layers[q].name === IDB_COLOR[z].name) lowest = doc.layers[q];
+    var person = idb_find(doc, 'Nguoi');
+    if (group && person) {
+        // In the person group, right above the person: every adjustment above it applies on top.
+        base.move(person, ElementPlacement.PLACEBEFORE);
+    } else {
+        // Below the colour layers (doc.layers runs top to bottom: the last colour layer met is the lowest).
+        var lowest = null;
+        for (var q = 0; q < doc.layers.length; q++) {
+            for (var z = 0; z < IDB_COLOR.length; z++) if (doc.layers[q].name === IDB_COLOR[z].name) lowest = doc.layers[q];
+        }
+        if (lowest) base.move(lowest, ElementPlacement.PLACEAFTER);
     }
-    if (lowest) base.move(lowest, ElementPlacement.PLACEAFTER);
 
     doc.activeLayer = base;
     idb_addMask('HdAl');
@@ -523,7 +605,7 @@ function idb_beautyOn(doc, smooth, blemish) {
 
 // Select the retouch layer's mask, the brush tool and white (paint) or black (erase).
 function idb_beginPaint(doc, paint, size) {
-    var layer = idb_findTop(doc, IDB_SKIN);
+    var layer = idb_find(doc, IDB_SKIN);
     if (!layer) throw new Error('NO_SKIN_LAYER');
     layer.visible = true;
     doc.activeLayer = layer;
@@ -538,7 +620,7 @@ function idb_skin(o) {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';
         var doc = app.activeDocument;
-        var layer = idb_findTop(doc, IDB_SKIN);
+        var layer = idb_find(doc, IDB_SKIN);
         if (!layer) return 'ERR:Chua co lop lam dep da. Bam "Tao lop to da" truoc.';
         if (o.strength !== undefined) layer.opacity = Math.max(0, Math.min(100, o.strength));
         if (o.compare !== undefined) { layer.visible = !o.compare; return idb_json({ ok: true }); }

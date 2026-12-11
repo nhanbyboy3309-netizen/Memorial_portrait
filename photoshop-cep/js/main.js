@@ -67,7 +67,7 @@ const IMAGE_RE = /\.(jpe?g|png|tiff?)$/i;
 const POLL_MS = 1000;
 const SETTINGS_KEY = 'idbooth.v2.settings';
 const CLOUD_KEY = 'idbooth.v2.cloudConfig';
-const UPLOAD_TIMEOUT_MS = 90000;
+const UPLOAD_TIMEOUT_MS = 120000;
 
 const DEFAULTS = {
   scriptUrl: DEFAULT_SCRIPT_URL,
@@ -829,15 +829,26 @@ async function upload(line, existingId) {
     throw new Error('Ảnh đang mở không đúng tỉ lệ ' + label(line) + ' (' + ex.width + '×' + ex.height + ' px). Hãy chọn đúng ảnh trong Photoshop.');
   }
   const buf = fs.readFileSync(tmp);
-  setStatus((existingId ? 'Đang cập nhật ' + existingId : 'Đang lưu ảnh ' + label(line) + ' lên ID Photo Booth') +
-    '… (' + Math.round(buf.length / 1024) + ' KB)');
-  const r = await callAppsScript('savePhoto', {
-    id: existingId || undefined,
-    autoId: !existingId,
-    dataUrl: 'data:image/png;base64,' + buf.toString('base64'),
-    settings: appSettings(line),
-    timestamp: Date.now(),
-  }, UPLOAD_TIMEOUT_MS);
+  const msg = (existingId ? 'Đang cập nhật ' + existingId : 'Đang lưu ảnh ' + label(line) + ' lên ID Photo Booth') +
+    '… (' + Math.round(buf.length / 1024) + ' KB)';
+  const t0 = Date.now();
+  setStatus(msg);
+  const tick = setInterval(() => setStatus(msg + ' ' + Math.round((Date.now() - t0) / 1000) + ' giây'), 1000);
+  let r;
+  try {
+    r = await callAppsScript('savePhoto', {
+      id: existingId || undefined,
+      autoId: !existingId,
+      dataUrl: 'data:image/png;base64,' + buf.toString('base64'),
+      settings: appSettings(line),
+      timestamp: Date.now(),
+    }, UPLOAD_TIMEOUT_MS);
+  } catch (e) {
+    setOnline(false);
+    throw new Error(errMsg(e) + ' Kiểm tra mạng / URL Apps Script (⚙ Cài đặt › Kiểm tra kết nối) rồi bấm Hoàn tất lại.');
+  } finally {
+    clearInterval(tick);
+  }
   if (!r || !r.success || !r.id) throw new Error((r && r.error) || 'Lưu thất bại.');
   setOnline(true);
   const id = String(r.id);
@@ -1131,6 +1142,14 @@ async function editEdge() {
   });
 }
 
+async function addAdjust(kind) {
+  await run('Không thêm được lớp chỉnh', async () => {
+    const r = await host('idb_addAdjust', kind);
+    setStatus('Đã thêm lớp ' + r.name + (r.person ? ' (chỉ áp lên người)' : '') +
+      ': chỉnh trong bảng Properties của Photoshop (Window › Properties).', 'ok');
+  });
+}
+
 async function spotHeal() {
   try {
     await host('idb_tool', 'spotHealingBrushTool');
@@ -1363,6 +1382,7 @@ function bind() {
   $('beautyBtn').addEventListener('click', beautyActive);
   $('spotBtn').addEventListener('click', spotHeal);
   $('edgeBtn').addEventListener('click', editEdge);
+  document.querySelectorAll('.adj-row button').forEach((b) => b.addEventListener('click', () => addAdjust(b.dataset.adj)));
 
   document.querySelectorAll('#colorModeSeg button').forEach((b) => b.addEventListener('click', () => {
     settings.colorMode = b.dataset.mode;
