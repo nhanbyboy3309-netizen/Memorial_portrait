@@ -79,6 +79,9 @@ const DEFAULTS = {
   camDeviceId: '',
   camMirror: true,
   camTimer: false,
+  beautySmooth: 40,
+  beautyBlemish: 50,
+  beautyAuto: false,
 };
 
 let settings = { ...DEFAULTS };
@@ -87,6 +90,7 @@ let actionTree = [];
 // id tài liệu Photoshop -> mã ảnh đã cấp (lưu lại thì ghi đè đúng mã đó). Chỉ giữ trong bộ nhớ:
 // Photoshop đánh lại số tài liệu mỗi lần mở, lưu lâu dài sẽ ghi đè nhầm ảnh của khách khác.
 const docPhotos = {};
+const docBeauty = {};         // id tài liệu -> { smooth, blemish } đã áp dụng (ghi vào settings.beauty của app)
 let lastPhoto = null;        // { id, path, size, quantity, link }
 
 // ----------------------------- TIỆN ÍCH -----------------------------
@@ -610,11 +614,22 @@ function processOptions() {
     const [set, name] = settings.generalAction.split(SEP);
     general = { set, name };
   }
-  return { ratio: t.ratio, w: t.w, h: t.h, dpi: DPI, bg, general };
+  const beauty = settings.beautyAuto && (settings.beautySmooth || settings.beautyBlemish)
+    ? { smooth: settings.beautySmooth, blemish: settings.beautyBlemish } : null;
+  return { ratio: t.ratio, w: t.w, h: t.h, dpi: DPI, bg, beauty, general };
+}
+
+async function rememberBeauty(smooth, blemish) {
+  try {
+    const info = await host('idb_docInfo');
+    if (info && info.hasDoc) docBeauty[info.id] = { smooth, blemish };
+  } catch (e) { /* chỉ để ghi vào settings */ }
 }
 
 async function runProcess() {
-  const r = await host('idb_process', processOptions());
+  const o = processOptions();
+  const r = await host('idb_process', o);
+  if (r && r.ran && r.ran.includes('Lam dep da')) await rememberBeauty(o.beauty.smooth, o.beauty.blemish);
   const t = target();
   return 'Đã cắt ' + size().label + ' (' + t.w + '×' + t.h + ' px, ' + DPI + ' DPI)' +
     (r && r.ran && r.ran.length ? ', đã chạy: ' + r.ran.join(' → ') : '') + '.';
@@ -642,6 +657,33 @@ async function processActive() {
   }
 }
 
+async function beautyActive() {
+  const btn = $('beautyBtn');
+  btn.disabled = true;
+  setStatus('Đang làm đẹp da…');
+  try {
+    const r = await host('idb_beauty', settings.beautySmooth, settings.beautyBlemish);
+    if (!r.ran) return setStatus('Mịn da và Xoá mụn đang ở 0: không có gì để làm.', 'error');
+    await rememberBeauty(settings.beautySmooth, settings.beautyBlemish);
+    setStatus(r.mask === 'skin'
+      ? 'Đã làm đẹp da (mịn ' + settings.beautySmooth + ', xoá mụn ' + settings.beautyBlemish + '). Nốt mụn to: bấm 🩹 Chấm mụn.'
+      : 'Không nhận ra vùng da nên đã áp nhẹ lên cả người. Kiểm tra mặt nạ nhóm “Lam dep da”.', 'ok');
+  } catch (e) {
+    setStatus('Lỗi làm đẹp da: ' + errMsg(e), 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function spotHeal() {
+  try {
+    await host('idb_tool', 'spotHealingBrushTool');
+    setStatus('Đã chọn Spot Healing Brush: chỉnh cỡ cọ vừa nốt mụn ([ và ]) rồi bấm lên từng nốt. Nhớ chọn lớp trên cùng và tích Sample All Layers.', 'ok');
+  } catch (e) {
+    setStatus('Không chọn được công cụ: ' + errMsg(e), 'error');
+  }
+}
+
 async function frameActive() {
   try {
     await host('idb_frame', target().ratio, 1);
@@ -654,13 +696,14 @@ async function frameActive() {
 // ----------------------------- 4. HOÀN TẤT + ĐỒNG BỘ -----------------------------
 
 // PhotoSettings của web app (types.ts), để app mở / in lại ảnh này như ảnh chụp trên web.
-function appSettings() {
+function appSettings(docId) {
   const b = currentBg();
+  const applied = docBeauty[docId];
   return {
     size: settings.size,
     background: b.type,
     backgroundHex: b.type === 'original' ? undefined : b.hexColor,
-    beauty: { ...DEFAULT_BEAUTY },
+    beauty: { ...DEFAULT_BEAUTY, smoothSkin: applied ? applied.smooth : 0, blemishIntensity: applied ? applied.blemish : 0 },
     printQuantity: settings.quantity,
     phoneNumber: cloud && cloud.contactZalo ? cloud.contactZalo : undefined,
     source: 'photoshop-cep',
@@ -691,7 +734,7 @@ async function finish() {
       id: existingId,
       autoId: !existingId,
       dataUrl: 'data:image/png;base64,' + buf.toString('base64'),
-      settings: appSettings(),
+      settings: appSettings(info.id),
       timestamp: Date.now(),
     }, UPLOAD_TIMEOUT_MS);
     if (!r || !r.success || !r.id) throw new Error((r && r.error) || 'Lưu thất bại.');
@@ -810,6 +853,11 @@ function showPaths() {
   $('outPath').title = settings.outPath || '';
 }
 
+function showBeautyValues() {
+  $('beautySmoothVal').textContent = settings.beautySmooth;
+  $('beautyBlemishVal').textContent = settings.beautyBlemish;
+}
+
 function readSettingsForm() {
   settings.scriptUrl = $('scriptUrl').value.trim() || DEFAULT_SCRIPT_URL;
   settings.appUrl = $('appUrl').value.trim() || DEFAULT_APP_URL;
@@ -828,6 +876,10 @@ function initForm() {
   $('quantity').value = settings.quantity;
   $('camMirror').checked = !!settings.camMirror;
   $('camTimer').checked = !!settings.camTimer;
+  $('beautySmooth').value = settings.beautySmooth;
+  $('beautyBlemish').value = settings.beautyBlemish;
+  $('beautyAuto').checked = !!settings.beautyAuto;
+  showBeautyValues();
   renderSizes();
   renderBackgrounds();
   renderSheetInfo();
@@ -869,6 +921,14 @@ function bind() {
   });
   $('autoProcess').addEventListener('change', () => { settings.autoProcess = $('autoProcess').checked; persist(); });
   $('frameBtn').addEventListener('click', frameActive);
+  ['beautySmooth', 'beautyBlemish'].forEach((id) => $(id).addEventListener('input', () => {
+    settings[id] = parseInt($(id).value, 10) || 0;
+    showBeautyValues();
+    persist();
+  }));
+  $('beautyAuto').addEventListener('change', () => { settings.beautyAuto = $('beautyAuto').checked; persist(); });
+  $('beautyBtn').addEventListener('click', beautyActive);
+  $('spotBtn').addEventListener('click', spotHeal);
   $('processBtn').addEventListener('click', processActive);
 
   $('finishBtn').addEventListener('click', finish);

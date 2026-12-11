@@ -18,6 +18,14 @@ cùng Apps Script, cùng Sheet, cùng thư mục Drive, cùng dãy mã `IPddmmyy
    - nền **chưa** gắn Action: tự tách nền bằng *Select Subject* (offline), tạo mặt nạ và lớp màu nền, rồi đổi cỡ. Mặt nạ vẫn giữ nguyên để bạn sửa tay,
    - cuối cùng chạy *Action chỉnh ảnh chung* (nếu có).
 
+   **Làm đẹp da (offline):** thanh *Mịn da* và *Xoá mụn*, nút **✨ Làm đẹp da** (hoặc tích để tự chạy khi cắt).
+   - Xoá mụn dùng *Dust & Scratches*.
+   - Mịn da dùng *High Pass đảo ngược* (Vivid Light) nên vẫn giữ kết cấu da.
+   - Cả hai chỉ áp vào vùng da: mặt nạ chọn bằng *Color Range › Skin Tones*, nhận diện khuôn mặt.
+   - Kết quả nằm trong nhóm lớp *Lam dep da*, có thể chỉnh Opacity hoặc sửa mặt nạ.
+   - Nút **🩹 Chấm mụn** chọn Spot Healing Brush để xoá nốt mụn to bằng tay.
+   - Mức đã dùng được ghi vào `beauty.smoothSkin` / `beauty.blemishIntensity` của ảnh trên app.
+
    Sau đó bạn chỉnh tay tuỳ ý trong Photoshop. Tích **Tự động** thì ảnh vào là được cắt giữa và chạy ngay.
 4. **Hoàn tất & đồng bộ**: panel xuất PNG rồi gọi `savePhoto` của Apps Script. Kết quả:
    - mã mới `IP…`, ảnh lưu trên Drive và Sheet,

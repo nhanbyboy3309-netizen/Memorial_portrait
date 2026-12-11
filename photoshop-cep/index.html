@@ -79,6 +79,16 @@
     <select id="generalAction"></select>
     <div class="row"><button id="reloadActions" class="grow">⟳ Tải lại danh sách action</button></div>
 
+    <label>Làm đẹp da (offline, không AI)</label>
+    <div class="slider-row"><span>Mịn da</span><input id="beautySmooth" type="range" min="0" max="100" step="5"><b id="beautySmoothVal"></b></div>
+    <div class="slider-row"><span>Xoá mụn</span><input id="beautyBlemish" type="range" min="0" max="100" step="5"><b id="beautyBlemishVal"></b></div>
+    <label class="check"><input id="beautyAuto" type="checkbox"> Tự làm đẹp da khi bấm “Cắt &amp; chạy action”</label>
+    <div class="row">
+      <button id="beautyBtn" class="grow">✨ Làm đẹp da</button>
+      <button id="spotBtn" class="grow" title="Chọn Spot Healing Brush: bấm lên nốt mụn to để xoá">🩹 Chấm mụn</button>
+    </div>
+    <p class="hint">Kết quả nằm trong nhóm lớp “Lam dep da”: giảm Opacity nếu quá mịn, tô mặt nạ để sửa vùng áp dụng.</p>
+
     <label class="check"><input id="autoProcess" type="checkbox"> Tự động: ảnh vào là cắt giữa + chạy action ngay</label>
     <div class="row">
       <button id="frameBtn" class="grow">Đặt khung</button>

@@ -219,10 +219,133 @@ function idb_replaceBackground(doc, hex) {
     doc.activeLayer = layer;
 }
 
+// ----------------------------- BEAUTY (offline, no AI) -----------------------------
+
+// Select skin with Select > Color Range > Skin Tones (+ Detect Faces when available).
+function idb_selectSkin(fuzz) {
+    var tries = [true, false];
+    for (var i = 0; i < tries.length; i++) {
+        try {
+            var d = new ActionDescriptor();
+            d.putInteger(charIDToTypeID('Fzns'), fuzz);
+            d.putEnumerated(charIDToTypeID('Clrs'), charIDToTypeID('Clrs'), stringIDToTypeID('skinTone'));
+            if (tries[i]) d.putBoolean(stringIDToTypeID('UseFacesKey'), true);
+            executeAction(charIDToTypeID('ClrR'), d, DialogModes.NO);
+            return true;
+        } catch (e) { /* try next variant */ }
+    }
+    return false;
+}
+
+function idb_selectionIsEmpty(doc) {
+    try { doc.selection.bounds; return false; } catch (e) { return true; }
+}
+
+function idb_maskFromSelection() {
+    var md = new ActionDescriptor();
+    md.putClass(charIDToTypeID('Nw  '), charIDToTypeID('Chnl'));
+    var mr = new ActionReference();
+    mr.putEnumerated(charIDToTypeID('Chnl'), charIDToTypeID('Chnl'), charIDToTypeID('Msk '));
+    md.putReference(charIDToTypeID('At  '), mr);
+    md.putEnumerated(charIDToTypeID('Usng'), charIDToTypeID('UsrM'), charIDToTypeID('RvlS'));
+    executeAction(charIDToTypeID('Mk  '), md, DialogModes.NO);
+}
+
+// Skin retouch on separate layers inside a group "Lam dep da", masked to the skin:
+//  - "Xoa mun": merged copy + Dust & Scratches (removes small spots),
+//  - "Lam min da": inverted High Pass in Vivid Light (smooths, keeps skin texture).
+// smooth, blemish: 0-100. Radii follow the image size, so it works on any crop.
+function idb_beautyOn(doc, smooth, blemish) {
+    smooth = Math.max(0, Math.min(100, smooth || 0));
+    blemish = Math.max(0, Math.min(100, blemish || 0));
+    if (!smooth && !blemish) return { ran: false };
+    var W = Math.min(doc.width.as('px'), doc.height.as('px'));
+    try { doc.selection.deselect(); } catch (e) { }
+
+    // Merged copy of everything (Ctrl+Alt+Shift+E) on top.
+    doc.activeLayer = doc.layers[0];
+    var sd = new ActionDescriptor();
+    sd.putBoolean(charIDToTypeID('Dplc'), true);
+    executeAction(charIDToTypeID('MrgV'), sd, DialogModes.NO);
+    var base = doc.activeLayer;
+    base.name = 'Xoa mun';
+
+    if (blemish > 0) {
+        var r = Math.max(1, Math.round(W / 300 * (0.5 + blemish / 100)));
+        var th = Math.max(2, Math.round(24 - blemish / 100 * 20));
+        base.applyDustAndScratches(r, th);
+    }
+
+    // Skin mask, chosen on the merged copy.
+    var maskKind = 'skin';
+    if (!idb_selectSkin(40) || idb_selectionIsEmpty(doc)) {
+        // No skin found: fall back to the whole person (weaker effect).
+        maskKind = 'subject';
+        var ad = new ActionDescriptor();
+        ad.putBoolean(stringIDToTypeID('sampleAllLayers'), false);
+        executeAction(stringIDToTypeID('autoCutout'), ad, DialogModes.NO);
+        smooth = smooth * 0.6;
+    }
+    if (!idb_selectionIsEmpty(doc)) doc.selection.feather(Math.max(1, W / 250));
+    var sel = doc.channels.add();
+    sel.name = 'idbooth_skin';
+    doc.selection.store(sel);
+    doc.selection.deselect();
+
+    var top = base;
+    if (smooth > 0) {
+        var hp = base.duplicate();
+        hp.name = 'Lam min da';
+        doc.activeLayer = hp;
+        hp.invert();
+        hp.blendMode = BlendMode.VIVIDLIGHT;
+        var hpR = Math.max(2, W / 70);
+        hp.applyHighPass(hpR);
+        hp.applyGaussianBlur(Math.max(0.6, hpR / 3.5));
+        hp.opacity = Math.round(30 + smooth * 0.6);
+        top = hp;
+    }
+
+    // Group both layers and mask the group to the skin.
+    var group = doc.layerSets.add();
+    group.name = 'Lam dep da';
+    group.move(top, ElementPlacement.PLACEBEFORE);
+    base.move(group, ElementPlacement.INSIDE);
+    if (top !== base) top.move(group, ElementPlacement.INSIDE);
+    doc.activeLayer = group;
+    doc.selection.load(sel);
+    sel.remove();
+    if (!idb_selectionIsEmpty(doc)) idb_maskFromSelection();
+    try { doc.selection.deselect(); } catch (e) { }
+    return { ran: true, mask: maskKind };
+}
+
+function idb_beauty(smooth, blemish) {
+    try {
+        if (!app.documents.length) return 'ERR:NO_DOC';
+        var doc = app.activeDocument;
+        var r = idb_px(function () { return idb_beautyOn(doc, smooth, blemish); });
+        return idb_json({ ok: true, ran: r.ran, mask: r.mask || '' });
+    } catch (e) { return idb_err(e); }
+}
+
+// Switch to a Photoshop tool, e.g. the Spot Healing Brush for big spots.
+function idb_tool(stringId) {
+    try {
+        var d = new ActionDescriptor();
+        var ref = new ActionReference();
+        ref.putClass(stringIDToTypeID(stringId));
+        d.putReference(charIDToTypeID('null'), ref);
+        executeAction(charIDToTypeID('slct'), d, DialogModes.NO);
+        return idb_json({ ok: true });
+    } catch (e) { return idb_err(e); }
+}
+
 // ----------------------------- PROCESS -----------------------------
 
-// o = { ratio, w, h, dpi, bg: { mode: 'action'|'auto'|'none', set, name, hex }, general: { set, name } }
-// Order: crop -> (built-in background) -> resize -> background action -> general action.
+// o = { ratio, w, h, dpi, bg: { mode: 'action'|'auto'|'none', set, name, hex },
+//       beauty: { smooth, blemish } | null, general: { set, name } }
+// Order: crop -> (built-in background) -> resize -> background action -> skin retouch -> general action.
 function idb_process(o) {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';
@@ -239,6 +362,10 @@ function idb_process(o) {
         if (o.bg && o.bg.mode === 'action' && o.bg.set && o.bg.name) {
             app.doAction(o.bg.name, o.bg.set);
             ran.push(o.bg.name);
+        }
+        if (o.beauty && (o.beauty.smooth || o.beauty.blemish)) {
+            var br = idb_px(function () { return idb_beautyOn(doc, o.beauty.smooth, o.beauty.blemish); });
+            if (br.ran) ran.push('Lam dep da');
         }
         if (o.general && o.general.set && o.general.name) {
             app.doAction(o.general.name, o.general.set);

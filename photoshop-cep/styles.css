@@ -184,3 +184,8 @@ button.wide + button.wide { margin-top: 6px; }
 }
 
 .hint.warn { opacity: 1; color: #f5b041; }
+
+.slider-row { display: flex; align-items: center; margin-top: 4px; }
+.slider-row span { flex: 0 0 56px; opacity: 0.85; }
+.slider-row input { flex: 1 1 auto; padding: 0; background: transparent; border: none; }
+.slider-row b { flex: 0 0 28px; text-align: right; }
