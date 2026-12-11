@@ -30,6 +30,12 @@ cùng Apps Script, cùng Sheet, cùng thư mục Drive, cùng dãy mã `IPddmmyy
 
 **Tự động**: tích ô này thì ảnh vào là chạy thẳng từ cắt tới in, không hỏi.
 
+### Các lớp được giữ nguyên
+
+- Mỗi ảnh hoàn tất được lưu thêm bản **`IP….psd` đủ lớp** (Nguoi + mặt nạ, Nen, các lớp Mau, nhóm Lam dep da...). Ảnh nhỏ được cắt từ bản PSD này của ảnh lớn, nên các lớp đã chỉnh vẫn còn.
+- **Tờ in không bị gộp lớp.** Mỗi ảnh là một **Smart Object** chứa nguyên các lớp đã chỉnh, ảnh cùng cỡ nằm chung nhóm `Anh 4x6 - IP…`. Các bản sao dùng chung nội dung: nhấp đúp vào một ảnh, sửa, lưu (Ctrl+S) thì mọi bản sao cùng cập nhật. Đường cắt nằm ở lớp `Duong cat`; logo, đường kẻ và QR nằm trong nhóm `Chan trang`.
+- Nếu có chọn thư mục lưu, tờ in được lưu cả `…_to_in_N.psd` (đủ lớp) và `.jpg`.
+
 Sau khi xong phiên, nếu chỉnh thêm một ảnh, bấm **💾 Lưu lại ảnh đang mở** để ghi đè đúng mã cũ, rồi bấm **🧾 Ghép tờ in** để in lại.
 
 ## Chỉnh tay: màu & ánh sáng, làm đẹp da
@@ -77,7 +83,7 @@ Gỡ: chạy `uninstall-windows.bat`. macOS: chạy `install-mac.command`.
 | Địa chỉ web app (QR) | `https://idphotomoments.ai.studio/` |
 | Action theo màu nền | Để trống thì tự tách nền bằng Select Subject |
 | Action chỉnh ảnh chung | Không chạy |
-| Thư mục lưu trên máy | Tuỳ chọn: lưu `IP….png` và các tờ in `IP…_to_in_N.jpg` |
+| Thư mục lưu trên máy | Tuỳ chọn: lưu `IP….png`, `IP….psd` (đủ lớp) và các tờ in `IP…_to_in_N.psd` + `.jpg` |
 | URL lệnh chụp | Tuỳ chọn, cho digiCamControl |
 
 Bấm **Kiểm tra & đồng bộ cấu hình** để lấy lại màu nền, logo và cài đặt in từ web app.

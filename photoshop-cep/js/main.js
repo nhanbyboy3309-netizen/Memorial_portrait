@@ -759,11 +759,21 @@ function chooseManual() {
   setStatus('Chỉnh màu bằng thanh trượt, tô da nếu cần, xong bấm ✅ Hoàn tất ảnh ' + label(current()) + '.', 'ok');
 }
 
+// Mở một bản sao riêng của ảnh lớn (đủ lớp): mỗi ảnh nhỏ là một tài liệu riêng trong Photoshop.
+async function openBig(line) {
+  const ext = path.extname(session.bigPath) || '.psd';
+  const copy = path.join(tmpDir(), session.results[0].id + '_' + line.size + '_' + Date.now() + ext);
+  let p = session.bigPath;
+  try { fs.copyFileSync(session.bigPath, copy); p = copy; } catch (e) { /* mở bản gốc */ }
+  return host('idb_open', p, target(line.size).ratio, 1, DERIVED_ANCHOR);
+}
+
 async function recrop() {
   hideAsk();
   const line = current();
   await run('Không mở lại được ảnh', async () => {
-    await host('idb_open', session.bigPath, target(line.size).ratio, 1, DERIVED_ANCHOR);
+    if (session.results.length) await openBig(line);
+    else await host('idb_open', session.bigPath, target(line.size).ratio, 1, DERIVED_ANCHOR);
     session.phase = 'frame';
     setStatus('Kéo khung ' + label(line) + ' tới chỗ đẹp rồi bấm ✂ Cắt & chạy action.', 'ok');
   });
@@ -819,10 +829,18 @@ async function upload(line, existingId) {
   const finalPath = path.join(tmpDir(), id + '.png');
   fs.copyFileSync(tmp, finalPath);
   try { fs.unlinkSync(tmp); } catch (e) { /* bỏ qua */ }
+  // Bản PSD giữ nguyên các lớp đã chỉnh (nền, màu, làm đẹp da...): ảnh nhỏ và tờ in dùng bản này.
+  let psdPath = '';
+  try {
+    const p = path.join(tmpDir(), id + '.psd');
+    await host('idb_savePsd', p);
+    psdPath = p;
+  } catch (e) { psdPath = ''; }
   if (settings.outPath) {
     try { fs.copyFileSync(finalPath, path.join(settings.outPath, id + '.png')); } catch (e) { /* vẫn có trên Drive */ }
+    if (psdPath) { try { fs.copyFileSync(psdPath, path.join(settings.outPath, id + '.psd')); } catch (e) { /* bỏ qua */ } }
   }
-  return { id, path: finalPath, docId: info.id, link: photoLink(id) };
+  return { id, path: finalPath, psdPath, docId: info.id, link: photoLink(id) };
 }
 
 async function finishCurrent() {
@@ -835,7 +853,7 @@ async function finishCurrent() {
     const u = await upload(line);
     session.results.push({ size: line.size, qty: line.qty, bgKey: line.bgKey, ...u });
     docPhotos[u.docId] = { id: u.id, idx: session.results.length - 1 };
-    if (session.idx === 0) session.bigPath = u.path;
+    if (session.idx === 0) session.bigPath = u.psdPath || u.path;
     session.idx++;
     setStatus('Đã lưu ảnh ' + label(line) + ': ' + u.id + '.', 'ok');
     ok = true;
@@ -854,7 +872,7 @@ async function deriveNext() {
   const line = current();
   await run('Không cắt được ảnh ' + label(line), async () => {
     setStatus('Đang cắt ảnh ' + label(line) + ' từ ảnh ' + label(session.lines[0]) + '…');
-    await host('idb_open', session.bigPath, target(line.size).ratio, 1, DERIVED_ANCHOR);
+    await openBig(line);
     session.phase = 'frame';
   });
   if (session.phase === 'frame') await processCurrent();
@@ -877,7 +895,7 @@ async function resaveActive() {
     const res = session.results[known.idx];
     const u = await upload(res, known.id);
     Object.assign(res, u);
-    if (known.idx === 0) session.bigPath = u.path;
+    if (known.idx === 0) session.bigPath = u.psdPath || u.path;
     setStatus('Đã cập nhật ' + u.id + ' trên ID Photo Booth. Bấm 🧾 Ghép tờ in để in lại.', 'ok');
   });
 }
@@ -892,9 +910,13 @@ async function buildSheets() {
     const showQr = !cloud || cloud.printShowQr !== false;
     const showLogo = !cloud || cloud.printShowLogo !== false;
     const qrPaths = [];
+    const qrLabels = [];
     if (showQr) {
       for (const r of results) {
-        try { qrPaths.push(await download(qrImageUrl(r.link, 300), path.join(tmpDir(), r.id + '_qr.png'))); } catch (e) { /* mất mạng */ }
+        try {
+          qrPaths.push(await download(qrImageUrl(r.link, 300), path.join(tmpDir(), r.id + '_qr.png')));
+          qrLabels.push(r.id);
+        } catch (e) { /* mất mạng */ }
       }
     }
     let logoPath = '';
@@ -904,9 +926,14 @@ async function buildSheets() {
     const packed = packSheets(results);
     const base = results[0].id;
     const r = await host('idb_buildSheets', {
-      items: results.map((x) => ({ photoPath: x.path, ...LAYOUTS[x.size] })),
+      items: results.map((x) => ({
+        photoPath: x.psdPath && fs.existsSync(x.psdPath) ? x.psdPath : x.path,
+        label: x.size + ' - ' + x.id,
+        ...LAYOUTS[x.size],
+      })),
       sheets: packed.map((rows, i) => ({ name: base + '_to_in_' + (i + 1), rows })),
       qrPaths,
+      qrLabels,
       logoPath,
       outDir: settings.outPath || '',
     });
