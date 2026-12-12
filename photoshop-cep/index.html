@@ -29,10 +29,21 @@
     </div>
 
     <div id="tab-camera" class="tabpane">
-      <p class="hint">Chụp bằng EOS Utility (Remote Shooting) hoặc digiCamControl, lưu vào thư mục dưới đây. Ảnh mới tự mở trong Photoshop.</p>
+      <p class="hint">Chụp bằng EOS Utility (Remote Shooting) hoặc digiCamControl, lưu vào thư mục dưới đây (kể cả thư mục con theo ngày). Ảnh mới tự mở trong Photoshop.</p>
+      <details class="cam-help">
+        <summary>Cách nối máy ảnh Canon (EOS Utility)</summary>
+        <ol class="hint">
+          <li>Cắm cáp USB, bật máy ảnh, vặn về chế độ chụp (P / M…), ảnh <b>JPEG</b>. Tắt bảng AutoPlay của Windows nếu hiện ra.</li>
+          <li>Mở EOS Utility, bấm <b>Camera settings/Remote shooting</b>.</li>
+          <li>Trong cửa sổ chụp: <b>Preferences › Destination Folder</b> xem (hoặc đổi) thư mục lưu ảnh.</li>
+          <li>Ở đây bấm <b>Chọn…</b> chọn đúng thư mục đó (hoặc <b>Pictures</b> nếu để mặc định), rồi <b>▶ Bắt đầu nhận ảnh</b>.</li>
+          <li>Chụp bằng nút chụp trên máy ảnh hoặc nút chụp của EOS Utility.</li>
+        </ol>
+      </details>
       <div class="row">
         <span id="watchPath" class="path">Chưa chọn thư mục</span>
         <button id="pickWatch">Chọn…</button>
+        <button id="pickPictures" title="Thư mục mặc định của EOS Utility: Pictures (ảnh vào thư mục con theo ngày)">Pictures</button>
       </div>
       <div class="row">
         <button id="toggleWatch" class="primary grow">Bắt đầu nhận ảnh</button>

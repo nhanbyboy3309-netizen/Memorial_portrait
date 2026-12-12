@@ -63,6 +63,8 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
 
 **Viền tách nền**: sau Select Subject, panel tự làm mịn viền (bán kính thông minh cho tóc, kéo viền vào một chút để không còn quầng màu nền cũ). Cần sửa thêm thì bấm **🪄 Sửa viền tách nền**: Photoshop mở *Select and Mask* trên mặt nạ lớp *Nguoi*; quét **Refine Edge Brush (R)** dọc viền tóc, chỉnh *Smooth / Shift Edge* nếu cần, rồi bấm OK.
 
+**Máy ảnh Canon (EOS Utility)**: cắm USB, bật máy ở chế độ chụp, ảnh JPEG. Mở EOS Utility › *Camera settings/Remote shooting*, xem thư mục lưu ở *Preferences › Destination Folder*. Trong panel bấm **Chọn…** đúng thư mục đó (mặc định là **Pictures**, có nút riêng) rồi **▶ Bắt đầu nhận ảnh**. Panel nhận cả ảnh trong thư mục con theo ngày mà EOS Utility tạo.
+
 **Logo**: panel lấy logo ID Photo Booth (admin tải lên trong web app) để hiện ở đầu panel, cửa sổ chụp và làm biểu tượng panel (biểu tượng đổi từ lần mở Photoshop sau).
 
 **Khung chụp lớn (webcam)**: chọn xong đơn ảnh (tích khổ, nền, số lượng) thì panel tự mở **cửa sổ chụp lớn riêng** có khung đúng tỉ lệ khổ lớn nhất và nút **📸 Chụp** to (phím Space). Chụp xong cửa sổ tự đóng, hình nhỏ trong panel chạy lại và ảnh vào Photoshop. Mở tay bằng nút **🔍 Khung chụp lớn**; tắt tự mở bằng ô *Chọn xong đơn ảnh: tự mở khung chụp lớn*. Esc hoặc **✕ Thu gọn** để đóng mà không chụp.

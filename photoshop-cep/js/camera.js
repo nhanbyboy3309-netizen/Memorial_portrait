@@ -70,10 +70,13 @@ async function startCam() {
   stopCam();
   try {
     const id = $('bcDevice').value || cfg.deviceId;
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 } },
-    });
+    const want = (devId) => ({ audio: false, video: { deviceId: devId ? { exact: devId } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    try {
+      stream = await navigator.mediaDevices.getUserMedia(want(id));
+    } catch (e) {
+      if (!id) throw e;
+      stream = await navigator.mediaDevices.getUserMedia(want(''));
+    }
     const v = $('bcVideo');
     v.srcObject = stream;
     await v.play().catch(() => {});

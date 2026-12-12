@@ -240,6 +240,10 @@ body.busy button:not(#closeQr), body.busy select, body.busy input { pointer-even
 .card-title { font-weight: bold; margin: 6px 0 4px; }
 .edit-card .card-title:first-child { margin-top: 0; }
 .small-seg button { font-size: 11px; font-weight: normal; padding: 4px; }
+.cam-help { margin: 4px 0; }
+.cam-help summary { cursor: pointer; font-size: 11px; }
+.cam-help ol { margin: 4px 0 0 0; padding-left: 18px; }
+.cam-help li { margin-bottom: 2px; }
 .adv-color { margin-top: 6px; }
 .adv-color summary { cursor: pointer; font-size: 11px; opacity: 0.9; }
 .adv-title { margin-top: 6px; font-size: 11px; font-weight: bold; opacity: 0.8; }

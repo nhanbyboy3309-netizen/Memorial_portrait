@@ -431,20 +431,44 @@ const queue = [];
 let processingQueue = false;
 let retries = 0;
 
+// Ảnh trong thư mục và thư mục con mới (EOS Utility lưu vào thư mục con theo ngày, vd. 2026_12_12).
+const SUBDIR_DEPTH = 2;
+const SUBDIR_RECENT_MS = 3 * 24 * 3600 * 1000;
+
+function listImages(dir, depth, rel, out) {
+  let names;
+  try { names = fs.readdirSync(dir); } catch (e) {
+    if (!rel) throw e;
+    return out;
+  }
+  for (const name of names) {
+    const r = rel ? rel + '/' + name : name;
+    if (IMAGE_RE.test(name)) { out.push(r); continue; }
+    if (depth <= 0 || name[0] === '.' || /\.[a-z0-9]{2,4}$/i.test(name)) continue;
+    try {
+      const st = fs.statSync(path.join(dir, name));
+      if (st.isDirectory && st.isDirectory() && Date.now() - st.mtimeMs < SUBDIR_RECENT_MS) {
+        listImages(path.join(dir, name), depth - 1, r, out);
+      }
+    } catch (e) { /* bỏ qua */ }
+  }
+  return out;
+}
+
 function scanFolder(initial) {
   const dir = settings.watchPath;
   if (!dir) return;
   let names;
-  try { names = fs.readdirSync(dir); } catch (e) {
+  try { names = listImages(dir, SUBDIR_DEPTH, '', []); } catch (e) {
     setStatus('Lỗi đọc thư mục máy ảnh: ' + errMsg(e), 'error');
     return;
   }
   for (const name of names) {
-    if (!IMAGE_RE.test(name) || known.has(name)) continue;
+    if (known.has(name)) continue;
     if (initial) { known.add(name); continue; }
     let sz = 0;
     try {
-      const st = fs.statSync(path.join(dir, name));
+      const st = fs.statSync(path.join(dir, ...name.split('/')));
       if (!st.isFile()) continue;
       sz = st.size;
     } catch (e) { continue; }
@@ -452,7 +476,7 @@ function scanFolder(initial) {
     if (sz > 0 && pendingSize.get(name) === sz) {
       pendingSize.delete(name);
       known.add(name);
-      queue.push(path.join(dir, name));
+      queue.push(path.join(dir, ...name.split('/')));
     } else {
       pendingSize.set(name, sz);
     }
@@ -544,10 +568,13 @@ async function startCam() {
   stopCam();
   try {
     const id = $('camDevice').value || settings.camDeviceId;
-    camStream = await navigator.mediaDevices.getUserMedia({
-      audio: false,
-      video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 } },
-    });
+    const want = (devId) => ({ audio: false, video: { deviceId: devId ? { exact: devId } : undefined, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia(want(id));
+    } catch (e) {
+      if (!id) throw e;
+      camStream = await navigator.mediaDevices.getUserMedia(want('')); // webcam đã lưu không còn cắm: dùng webcam khác
+    }
     const v = $('camVideo');
     v.srcObject = camStream;
     await v.play().catch(() => {});
@@ -1517,6 +1544,15 @@ function bind() {
   $('camMirror').addEventListener('change', () => { settings.camMirror = $('camMirror').checked; persist(); layoutCamFrame(); });
   $('camTimer').addEventListener('change', () => { settings.camTimer = $('camTimer').checked; persist(); });
   $('camShoot').addEventListener('click', shootCam);
+  $('pickPictures').addEventListener('click', () => {
+    const p = path.join(os.homedir(), 'Pictures');
+    if (!fs.existsSync(p)) return setStatus('Không thấy thư mục ' + p, 'error');
+    settings.watchPath = p;
+    persist();
+    showPaths();
+    if (watching) stopWatching(true);
+    startWatching();
+  });
   $('camBig').addEventListener('click', openBigCam);
   $('bigCamAuto').checked = !!settings.bigCamAuto;
   $('bigCamAuto').addEventListener('change', () => { settings.bigCamAuto = $('bigCamAuto').checked; persist(); });
