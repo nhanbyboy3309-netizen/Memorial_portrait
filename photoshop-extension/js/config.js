@@ -3,7 +3,7 @@
 // Quản trị viên vẫn có thể đổi tạm trên máy: menu ≡ của panel › "Cài đặt kết nối (quản trị)".
 window.MEMORIAL_CONFIG = {
   // Địa chỉ máy chủ Memorial (ứng dụng Memorial đang chạy, có GEMINI_API_KEY).
-  serverUrl: '',
+  serverUrl: 'https://memorialportrait.ai.studio',
   // Chỉ cần nếu máy chủ đặt PS_EXTENSION_TOKEN.
   accessToken: '',
   // Google Apps Script lưu ảnh (giống Admin › Google Apps Script URL của Memorial).
