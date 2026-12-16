@@ -10,8 +10,33 @@ chạy (thư mục gốc repo, có `GEMINI_API_KEY`).
 
 ## Cài đặt
 
-**Windows**: nhấp đúp `install-windows.bat`.
-**macOS**: chạy `./install-macos.sh` trong Terminal.
+### Cách nhanh: gói cài đặt `.zip` (khuyên dùng)
+
+Tải **[`release/MemorialAI-Photoshop-v1.0.0.zip`](../release/MemorialAI-Photoshop-v1.0.0.zip)**, giải nén, tắt Photoshop rồi:
+
+- **Windows**: nhấp đúp `CAI-DAT-Windows.bat`
+- **macOS**: nhấp đúp `CAI-DAT-macOS.command` (lần đầu: chuột phải › *Open* nếu macOS chặn)
+
+Mở lại Photoshop › **Window › Extensions (Legacy) › Memorial AI**.
+Gỡ bỏ: `GO-CAI-DAT-Windows.bat` / `GO-CAI-DAT-macOS.command`. Chi tiết trong `HUONG-DAN-CAI-DAT.txt` của gói.
+
+### File `.zxp` (Anastasiy's Extension Manager / ZXPInstaller)
+
+Trong gói `.zip`, nhấp đúp `TAO-FILE-ZXP-Windows.bat` (Windows, cần Internet lần đầu): script tải
+công cụ ký chính thức `ZXPSignCmd` của Adobe, tạo chứng chỉ tự ký và xuất `MemorialAI.zxp`.
+Mở file này bằng Anastasiy's Extension Manager hoặc ZXPInstaller để cài.
+
+### Đóng gói lại sau khi sửa code
+
+```bash
+npm run package:ps
+```
+
+Tạo lại `release/MemorialAI-Photoshop-v<phiên bản>.zip` (phiên bản lấy từ `CSXS/manifest.xml`).
+
+### Cài từ thư mục mã nguồn
+
+**Windows**: nhấp đúp `install-windows.bat`. **macOS**: chạy `./install-macos.sh` trong Terminal.
 
 Script sẽ chép thư mục này vào thư mục extensions của Adobe và bật `PlayerDebugMode`
 (bắt buộc với extension chưa ký). Sau đó **khởi động lại Photoshop** và mở
