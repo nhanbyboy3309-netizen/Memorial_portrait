@@ -80,3 +80,8 @@ textarea { height: 56px; }
 .app-logo { width: 34px; height: 34px; object-fit: contain; border-radius: 8px; margin-right: 8px; flex: none; }
 .app-logo.custom { background: #fff; padding: 2px; box-sizing: border-box; }
 .header .brand { flex: 1; min-width: 0; }
+
+/* Tách nền trong suốt */
+details.more { margin-top: 8px; }
+details.more summary { cursor: pointer; font-size: 10px; font-weight: bold; opacity: 0.8; outline: none; }
+#cutoutSection .row .btn { margin-top: 6px; }

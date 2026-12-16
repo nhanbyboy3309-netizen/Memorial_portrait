@@ -46,6 +46,7 @@
         <button id="cancelSession" class="btn link">Huỷ phiên</button>
       </div>
       <div class="layer-box" id="layerBox">Layer đang chọn: —</div>
+      <label class="check"><input type="checkbox" id="hideSource" checked /> Ẩn layer gốc sau khi xử lý</label>
     </div>
   </div>
 
@@ -123,9 +124,8 @@
     </div>
 
     <div class="tab-body hidden" id="tab-background">
-      <label class="lbl">Kết quả trả về</label>
+      <label class="lbl">Nền khi chạy AI</label>
       <select id="background">
-        <option value="transparent">Tách nền trong suốt (layer mới)</option>
         <option value="original">Giữ nền gốc (chỉ phục hồi)</option>
         <option value="white">Nền trắng</option>
         <option value="blue">Nền xanh</option>
@@ -136,35 +136,42 @@
         <label class="lbl">Mã màu (#RRGGBB)</label>
         <input id="customBackgroundColor" type="text" value="#2792FF" />
       </div>
-      <div id="cutoutOptions">
-        <label class="lbl">Cách tách nền</label>
-        <div class="seg" id="cutoutSeg">
-          <button type="button" data-value="script">Script chuẩn</button>
-          <button type="button" data-value="ai">Tách nền bằng AI</button>
-        </div>
-        <input type="hidden" id="cutoutMethod" value="script" />
-        <p class="hint" id="cutoutHint"></p>
-        <button type="button" id="cutoutOnly" class="btn secondary">✂ Chỉ tách nền layer đang chọn (không chạy AI)</button>
-      </div>
-      <div id="keyOptions">
-        <label class="lbl">Màu phông tạm để AI tách nền</label>
-        <select id="keyColor">
-          <option value="auto">Tự động (tránh màu có trong ảnh)</option>
-          <option value="green">Xanh lá</option>
-          <option value="magenta">Hồng tím</option>
-          <option value="blue">Xanh dương</option>
-        </select>
-        <p class="hint">Áo/đồ vật trùng màu phông thì chọn màu khác.</p>
-        <div id="matteSliders"></div>
-      </div>
+      <p class="hint">Cần nền trong suốt? Dùng mục <b>✂ Tách nền trong suốt</b> bên dưới.</p>
     </div>
 
-    <label class="check"><input type="checkbox" id="hideSource" checked /> Ẩn layer gốc sau khi xử lý</label>
     <button id="runAi" class="btn primary">✨ Chạy AI trên layer đang chọn</button>
     <div id="runs"></div>
   </div>
 
   <!-- HOÀN THÀNH -->
+  <!-- TÁCH NỀN TRONG SUỐT — riêng, không nằm trong "Chạy AI" -->
+  <div id="cutoutSection" class="section hidden">
+    <div class="section-head">✂ Tách nền trong suốt</div>
+    <p class="hint">Tạo layer mới nền trong suốt từ layer đang chọn, đặt ngay trên layer gốc.</p>
+    <div class="row gap">
+      <button id="cutoutAction" class="btn secondary col">Tách nền bằng Action</button>
+      <button id="cutoutAi" class="btn primary col">Tách nền bằng AI</button>
+    </div>
+    <details class="more">
+      <summary>Tuỳ chỉnh tách nền</summary>
+      <label class="lbl">Action (để trống = Remove Background của Photoshop)</label>
+      <div class="row gap">
+        <input id="actionSet" class="col" type="text" placeholder="Bộ Action (Set)" />
+        <input id="actionName" class="col" type="text" placeholder="Tên Action" />
+      </div>
+      <label class="check"><input type="checkbox" id="keepMask" /> Giữ layer mask để sửa viền (Remove Background)</label>
+      <label class="lbl">Màu phông tạm để AI tách nền</label>
+      <select id="keyColor">
+        <option value="auto">Tự động (tránh màu có trong ảnh)</option>
+        <option value="green">Xanh lá</option>
+        <option value="magenta">Hồng tím</option>
+        <option value="blue">Xanh dương</option>
+      </select>
+      <p class="hint">Áo/đồ vật trùng màu phông thì chọn màu khác.</p>
+      <div id="matteSliders"></div>
+    </details>
+  </div>
+
   <div id="finishSection" class="section hidden">
     <div class="row gap">
       <div class="col">

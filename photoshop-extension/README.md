@@ -12,7 +12,7 @@ chạy (thư mục gốc repo, có `GEMINI_API_KEY`).
 
 ### Cách nhanh: gói cài đặt `.zip` (khuyên dùng)
 
-Tải **[`release/MemorialAI-Photoshop-v1.1.3.zip`](../release/MemorialAI-Photoshop-v1.1.3.zip)**, giải nén, tắt Photoshop rồi:
+Tải **[`release/MemorialAI-Photoshop-v1.2.0.zip`](../release/MemorialAI-Photoshop-v1.2.0.zip)**, giải nén, tắt Photoshop rồi:
 
 - **Windows**: nhấp đúp `CAI-DAT-Windows.bat`
 - **macOS**: nhấp đúp `CAI-DAT-macOS.command` (lần đầu: chuột phải › *Open* nếu macOS chặn)
@@ -70,16 +70,17 @@ Gỡ lỗi: khi panel đang mở, vào `http://localhost:8088` bằng Chrome (c�
      *Mô tả tùy chỉnh (AI Prompts)*; nút *Tự động (Full)* (30/20/20) và *Reset*.
    - **Chủ thể**: chỉ giữ người chính, tóc gọn, áo phẳng, ánh sáng đều, vai cân; thay trang phục.
    - **Làm đẹp**: làm mịn da, làm sạch mụn, chân mày, lông mi, tạo khối, màu môi, má hồng, màu tóc.
-   - **Nền**: *Tách nền trong suốt* (mặc định) hoặc giữ nền gốc / nền trắng / xanh / xám / màu tuỳ chỉnh.
-     Khi tách nền, chọn **Cách tách nền**:
-     - **Script chuẩn**: AI chỉ phục hồi/chỉnh ảnh (giữ nền gốc), sau đó Photoshop tự tách chủ thể
-       (*Select Subject*) và tạo **layer mask** để sửa viền tiếp. Có thêm nút
-       *Chỉ tách nền layer đang chọn (không chạy AI)*: nhân bản layer rồi tách nền bằng Photoshop.
-     - **Tách nền bằng AI**: AI đặt chủ thể lên phông màu, máy chủ xoá phông thành trong suốt; chỉnh được
-       màu phông tạm và viền (độ nhạy, độ mềm, khử ám màu, thu viền, làm mờ viền).
+   - **Nền**: nền khi chạy AI — giữ nền gốc (mặc định) / nền trắng / xanh / xám / màu tuỳ chỉnh.
 5. Bấm **✨ Chạy AI trên layer đang chọn**. Kết quả được thêm thành layer
    `Memorial AI #N (tách nền)` ngay trên layer gốc, căn đúng vị trí; layer gốc được ẩn
    (bỏ chọn *Ẩn layer gốc* nếu muốn giữ). Mỗi lần chạy là một bước Undo. Có thể chạy nhiều lần.
+   **✂ Tách nền trong suốt** là mục riêng (không nằm trong *Chạy AI*), tạo layer mới nền trong suốt
+   từ layer đang chọn:
+   - **Tách nền bằng Action**: Photoshop tự tách chủ thể (giống *Remove Background*: Select Subject +
+     mask rồi áp mask → nền trong suốt thật). Bật *Giữ layer mask* nếu muốn sửa viền bằng mask.
+     Muốn dùng Action tự ghi của tiệm: nhập *Bộ Action* và *Tên Action* trong *Tuỳ chỉnh tách nền*.
+   - **Tách nền bằng AI**: AI chỉ tách nền (không phục hồi/chỉnh), panel/máy chủ chuyển phông màu
+     thành trong suốt; tinh chỉnh màu phông tạm và viền trong *Tuỳ chỉnh tách nền*.
 6. Chỉnh tiếp trong Photoshop (thêm nền, khung, chữ...).
 7. Chọn khổ ảnh Memorial (20x30, 3x4, 4x6, 5x5) và định dạng → bấm
    **✔ Hoàn thành & đẩy ảnh lên Memorial**. Extension xuất ảnh đang hiển thị của tài liệu

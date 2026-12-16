@@ -227,9 +227,10 @@ function mem_placeResult(a) {
     });
 }
 
-// "Script chuẩn" background removal: Photoshop's own Select Subject on the layer, then a layer
-// mask from the selection (editable afterwards). a.duplicate: work on a copy of the layer named
-// a.label (and hide the original if a.hideSource); otherwise mask the layer itself.
+// "Tách nền bằng Action": Photoshop's own Select Subject on the layer, then a layer mask from the
+// selection — applied (a.applyMask) so the background is really transparent, or kept to refine
+// the edge. a.actionName/a.actionSet: run that recorded Action instead. a.duplicate: work on a
+// copy of the layer named a.label (and hide the original if a.hideSource).
 var mem__cutArgs = null, mem__cutResult = null, mem__cutError = null;
 function mem__cutInner() {
     try {
@@ -247,6 +248,18 @@ function mem__cutInner() {
             layer.isBackgroundLayer = false;
         }
         layer.visible = true;
+
+        // The user's own recorded Action, run on the copy.
+        if (a.actionName) {
+            try { app.doAction(a.actionName, a.actionSet); } catch (eA) {
+                throw new Error('Không chạy được Action "' + a.actionName + '" trong bộ "' + a.actionSet + '": ' + (eA.message || eA));
+            }
+            mem__cutResult = { id: mem__activeLayerId(), name: doc.activeLayer.name };
+            return;
+        }
+
+        // Smart objects / text can't hold an applied mask: work on pixels.
+        if (a.duplicate && layer.kind !== LayerKind.NORMAL) layer.rasterize(RasterizeType.ENTIRELAYER);
 
         // A layer can hold only one user mask: apply an existing one first (keeps the same look).
         var ref = new ActionReference();
@@ -281,6 +294,15 @@ function mem__cutInner() {
         nd.putEnumerated(mem__c('Usng'), mem__c('UsrM'), mem__c('RvlS'));
         executeAction(mem__c('Mk  '), nd, DialogModes.NO);
         doc.selection.deselect();
+        if (a.applyMask) {
+            // Apply the mask: the background pixels become really transparent.
+            var ar = new ActionReference();
+            ar.putEnumerated(mem__c('Chnl'), mem__c('Chnl'), mem__c('Msk '));
+            var ad = new ActionDescriptor();
+            ad.putReference(mem__c('null'), ar);
+            ad.putBoolean(mem__c('Aply'), true);
+            executeAction(mem__c('Dlt '), ad, DialogModes.NO);
+        }
         mem__cutResult = { id: mem__activeLayerId(), name: layer.name };
     } catch (e) {
         mem__cutError = e;

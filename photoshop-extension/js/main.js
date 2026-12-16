@@ -144,7 +144,10 @@ function collectMatte() {
 
 function saveOptions() {
   const o = collectOptions();
-  Object.assign(o, collectMatte(), { keyColor: $('keyColor').value, hideSource: $('hideSource').checked, cutoutMethod: cutoutMethod() });
+  Object.assign(o, collectMatte(), {
+    keyColor: $('keyColor').value, hideSource: $('hideSource').checked,
+    actionSet: $('actionSet').value.trim(), actionName: $('actionName').value.trim(), keepMask: $('keepMask').checked,
+  });
   store.set('options', o);
 }
 
@@ -152,13 +155,15 @@ function restoreOptions() {
   const o = store.get('options', null);
   if (!o) return;
   ['gender', 'age', 'background', 'keyColor'].forEach((id) => { if (o[id] !== undefined) $(id).value = o[id] || ''; });
-  ['isolateMainSubject', 'hideSource'].forEach((id) => { if (typeof o[id] === 'boolean') $(id).checked = o[id]; });
+  ['isolateMainSubject', 'hideSource', 'keepMask'].forEach((id) => { if (typeof o[id] === 'boolean') $(id).checked = o[id]; });
+  if (o.actionSet) $('actionSet').value = o.actionSet;
+  if (o.actionName) $('actionName').value = o.actionName;
+  if (!Array.from($('background').options).some((x) => x.value === $('background').value)) $('background').value = 'original';
   if (Array.isArray(o.subjectTweaks)) {
     document.querySelectorAll('.tweak').forEach((el) => { el.checked = o.subjectTweaks.includes(el.value); });
   }
   if (o.subjectPrompt) $('subjectPrompt').value = o.subjectPrompt;
   setGender(o.gender || '');
-  if (o.cutoutMethod) setCutoutMethod(o.cutoutMethod);
   if (o.customBackgroundColor) $('customBackgroundColor').value = o.customBackgroundColor;
   updateBackgroundUi();
 }
@@ -183,30 +188,8 @@ function setRestorePreset(restore, colorize, sharpen) {
   saveOptions();
 }
 
-const CUTOUT_HINTS = {
-  script: 'Photoshop tự tách chủ thể (Select Subject) và tạo layer mask — sửa viền tiếp bằng mask. AI chỉ phục hồi/chỉnh ảnh.',
-  ai: 'AI đặt chủ thể lên phông màu, máy chủ Memorial xoá phông thành trong suốt.',
-};
-
-function cutoutMethod() { return $('cutoutMethod').value === 'ai' ? 'ai' : 'script'; }
-
-function setCutoutMethod(value) {
-  const v = value === 'ai' ? 'ai' : 'script';
-  $('cutoutMethod').value = v;
-  document.querySelectorAll('#cutoutSeg button').forEach((b) => {
-    b.classList.toggle('active', b.getAttribute('data-value') === v);
-  });
-  $('cutoutHint').textContent = CUTOUT_HINTS[v];
-  updateBackgroundUi();
-}
-
 function updateBackgroundUi() {
-  const bg = $('background').value;
-  const transparent = bg === 'transparent';
-  $('customColorRow').classList.toggle('hidden', bg !== 'custom');
-  $('cutoutOptions').classList.toggle('hidden', !transparent);
-  $('cutoutOnly').classList.toggle('hidden', !transparent || cutoutMethod() !== 'script');
-  $('keyOptions').classList.toggle('hidden', !transparent || cutoutMethod() !== 'ai');
+  $('customColorRow').classList.toggle('hidden', $('background').value !== 'custom');
 }
 
 function fillSelect(id, items, keepFirst, toOption) {
@@ -234,7 +217,7 @@ function setStatus(text, isError) {
 
 function setBusy(value, text) {
   busy = value;
-  ['createSession', 'runAi', 'cutoutOnly', 'finish', 'saveSettings'].forEach((id) => { $(id).disabled = value; });
+  ['createSession', 'runAi', 'cutoutAction', 'cutoutAi', 'finish', 'saveSettings'].forEach((id) => { $(id).disabled = value; });
   if (text !== undefined) setStatus(text);
   if (!value) refreshUi();
 }
@@ -643,9 +626,6 @@ async function onRunAi() {
     return setStatus('Mã màu nền phải có dạng #RRGGBB.', true);
   }
   saveOptions();
-  // "Script chuẩn": the AI keeps the original background, Photoshop cuts the subject out afterwards.
-  const scriptCutout = options.background === 'transparent' && cutoutMethod() === 'script';
-  if (scriptCutout) options.background = 'original';
   const layer = sel.layer;
   setBusy(true, `Đang xuất layer "${layer.name}"...`);
   try {
@@ -658,23 +638,15 @@ async function onRunAi() {
     const isPng = result.image.startsWith('data:image/png');
     const outPath = tempPath(`result_${Date.now()}.${isPng ? 'png' : 'jpg'}`);
     fs.writeFileSync(outPath, NodeBuffer.from(result.image.slice(result.image.indexOf(',') + 1), 'base64'));
-    const label = `Memorial AI #${result.run}${result.transparent || scriptCutout ? ' (tách nền)' : ''}`;
-    let placed = await evalHost('mem_placeResult', {
+    const label = `Memorial AI #${result.run}`;
+    const placed = await evalHost('mem_placeResult', {
       docId: session.docId, layerId: layer.id, path: outPath, label,
       left: layer.left, top: layer.top, right: layer.right, bottom: layer.bottom,
       hideSource: $('hideSource').checked,
     });
-    let cutoutError = '';
-    if (scriptCutout) {
-      setStatus('Photoshop đang tách nền (Select Subject)...');
-      try {
-        placed = await evalHost('mem_cutoutLayer', { docId: session.docId, layerId: placed.id, historyLabel: 'Memorial: tách nền' });
-      } catch (e) { cutoutError = e.message; }
-    }
     session.runs.push({ n: result.run, layerId: placed.id, layerName: placed.name, source: layer.name, at: Date.now() });
     store.set('session', session);
-    if (cutoutError) setStatus(`Đã thêm layer "${placed.name}" nhưng chưa tách được nền: ${cutoutError}`, true);
-    else setStatus(`Xong: đã thêm layer "${placed.name}". Chỉnh tiếp trong Photoshop, xong thì bấm "Hoàn thành".`);
+    setStatus(`Xong: đã thêm layer "${placed.name}". Chỉnh tiếp trong Photoshop, xong thì bấm "Hoàn thành".`);
   } catch (e) {
     setStatus('Lỗi: ' + e.message, true);
   } finally {
@@ -682,23 +654,72 @@ async function onRunAi() {
   }
 }
 
-// "Script chuẩn" without AI: copy the selected layer and cut its subject out in Photoshop.
-async function onCutoutOnly() {
+// ---- "✂ Tách nền trong suốt" (separate from "Chạy AI") ----
+
+// Photoshop: a copy of the selected layer with its background removed — the built-in Remove
+// Background (Select Subject + mask, applied so the pixels are really transparent unless
+// "Giữ layer mask"), or the user's own recorded Action.
+async function onCutoutAction() {
   if (!session) return;
   await refreshState();
   const sel = selectedLayer();
   if (sel.error) return setStatus(sel.error, true);
   saveOptions();
-  setBusy(true, `Photoshop đang tách nền layer "${sel.layer.name}"...`);
+  const actionName = $('actionName').value.trim();
+  const actionSet = $('actionSet').value.trim();
+  if (actionName && !actionSet) return setStatus('Nhập cả tên Bộ Action (Set) chứa Action.', true);
+  setBusy(true, actionName ? `Đang chạy Action "${actionName}"...` : `Photoshop đang tách nền layer "${sel.layer.name}"...`);
   try {
     const done = await evalHost('mem_cutoutLayer', {
       docId: session.docId, layerId: sel.layer.id, duplicate: true,
       label: `${sel.layer.name} (tách nền)`, hideSource: $('hideSource').checked,
-      historyLabel: 'Memorial: tách nền',
+      actionSet, actionName, applyMask: !$('keepMask').checked,
+      historyLabel: 'Memorial: tách nền (Action)',
     });
-    setStatus(`Xong: đã tạo layer "${done.name}" (có layer mask, sửa viền tiếp bằng mask).`);
+    session.runs.push({ n: session.runs.length + 1, layerId: done.id, layerName: done.name, source: sel.layer.name, at: Date.now() });
+    store.set('session', session);
+    setStatus(`Xong: đã tạo layer "${done.name}" nền trong suốt${!actionName && $('keepMask').checked ? ' (có layer mask để sửa viền)' : ''}.`);
   } catch (e) {
     setStatus('Lỗi tách nền: ' + e.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+// AI: only removes the background (no restoration or edits) and returns a transparent layer.
+async function onCutoutAi() {
+  if (!session || !(await ensureBackend())) return;
+  await refreshState();
+  const sel = selectedLayer();
+  if (sel.error) return setStatus(sel.error, true);
+  saveOptions();
+  const options = Object.assign(collectOptions(), {
+    restorationIntensity: 0, colorizeIntensity: 0, sharpenIntensity: 0, repairDamage: false,
+    gender: undefined, age: undefined, subjectTweaks: [], clothingPrompt: undefined, subjectPrompt: undefined,
+    smoothSkin: 0, blemishIntensity: 0, lipstickColor: 'none', lipstickIntensity: 0, blushColor: 'none',
+    blushIntensity: 0, eyebrowIntensity: 0, eyelashIntensity: 0, contourIntensity: 0, hairColor: 'original',
+    background: 'transparent', customBackgroundColor: '',
+  });
+  const layer = sel.layer;
+  setBusy(true, `Đang xuất layer "${layer.name}"...`);
+  try {
+    const inPath = tempPath('layer.png');
+    await evalHost('mem_exportLayer', { docId: session.docId, layerId: layer.id, path: inPath, maxEdge: MAX_AI_EDGE });
+    setStatus(`AI đang tách nền layer "${layer.name}"... (20–90 giây)`);
+    const result = await backendProcess(options, readDataUrl(inPath, 'image/png'), $('keyColor').value, collectMatte());
+    const outPath = tempPath(`cutout_${Date.now()}.png`);
+    fs.writeFileSync(outPath, NodeBuffer.from(result.image.slice(result.image.indexOf(',') + 1), 'base64'));
+    setStatus('Đang thêm layer nền trong suốt...');
+    const placed = await evalHost('mem_placeResult', {
+      docId: session.docId, layerId: layer.id, path: outPath, label: `${layer.name} (tách nền AI)`,
+      left: layer.left, top: layer.top, right: layer.right, bottom: layer.bottom,
+      hideSource: $('hideSource').checked,
+    });
+    session.runs.push({ n: result.run, layerId: placed.id, layerName: placed.name, source: layer.name, at: Date.now() });
+    store.set('session', session);
+    setStatus(`Xong: đã tạo layer "${placed.name}" nền trong suốt.`);
+  } catch (e) {
+    setStatus('Lỗi tách nền AI: ' + e.message, true);
   } finally {
     setBusy(false);
   }
@@ -877,12 +898,13 @@ function refreshUi() {
   $('noSession').classList.toggle('hidden', hasSession);
   $('sessionBox').classList.toggle('hidden', !hasSession);
   $('aiSection').classList.toggle('hidden', !hasSession);
+  $('cutoutSection').classList.toggle('hidden', !hasSession);
   $('finishSection').classList.toggle('hidden', !hasSession && $('resultBox').classList.contains('hidden'));
   $('finish').classList.toggle('hidden', !hasSession);
 
   if (hasSession) {
     $('sessId').textContent = session.id;
-    $('sessDoc').textContent = `Tài liệu: ${session.docName} · AI đã chạy ${session.runs.length} lần`;
+    $('sessDoc').textContent = `Tài liệu: ${session.docName} · đã xử lý ${session.runs.length} lần`;
     const sel = selectedLayer();
     const box = $('layerBox');
     box.classList.toggle('warn', !!sel.error);
@@ -890,7 +912,8 @@ function refreshUi() {
       ? sel.error
       : `Layer đang chọn: ${sel.layer.name}${sel.layer.isGroup ? ' (nhóm)' : ''} (${sel.layer.right - sel.layer.left}×${sel.layer.bottom - sel.layer.top}px)`;
     $('runAi').disabled = busy || !!sel.error;
-    $('cutoutOnly').disabled = busy || !!sel.error;
+    $('cutoutAction').disabled = busy || !!sel.error;
+    $('cutoutAi').disabled = busy || !!sel.error;
     $('finish').disabled = busy;
 
     const runs = $('runs');
@@ -922,7 +945,6 @@ async function poll() {
 async function init() {
   buildSliders();
   restoreOptions();
-  setCutoutMethod(store.get('options', {}).cutoutMethod || 'script');
   setGender(store.get('options', {}).gender || '');
 
   setupFlyoutMenu();
@@ -932,18 +954,15 @@ async function init() {
   $('createSession').addEventListener('click', onCreateSession);
   $('cancelSession').addEventListener('click', onCancelSession);
   $('runAi').addEventListener('click', onRunAi);
-  $('cutoutOnly').addEventListener('click', onCutoutOnly);
-  document.querySelectorAll('#cutoutSeg button').forEach((b) => b.addEventListener('click', () => {
-    setCutoutMethod(b.getAttribute('data-value'));
-    saveOptions();
-  }));
+  $('cutoutAction').addEventListener('click', onCutoutAction);
+  $('cutoutAi').addEventListener('click', onCutoutAi);
   $('finish').addEventListener('click', onFinish);
   $('openResult').addEventListener('click', openResult);
   $('openFolder').addEventListener('click', openFolder);
   $('openPrintAgain').addEventListener('click', openPrintAgain);
   $('background').addEventListener('change', () => { updateBackgroundUi(); saveOptions(); });
   ['age', 'clothing', 'lipstickColor', 'blushColor', 'hairColor', 'keyColor', 'hideSource',
-    'isolateMainSubject', 'subjectPrompt', 'customBackgroundColor']
+    'isolateMainSubject', 'subjectPrompt', 'customBackgroundColor', 'actionSet', 'actionName', 'keepMask']
     .forEach((id) => $(id).addEventListener('change', saveOptions));
   document.querySelectorAll('.tweak').forEach((el) => el.addEventListener('change', saveOptions));
   document.querySelectorAll('#genderSeg button').forEach((b) => b.addEventListener('click', () => {
