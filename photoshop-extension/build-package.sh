@@ -15,6 +15,11 @@ PKG="$STAGE/$NAME"
 EXT="$PKG/com.memorialportrait.airestore"
 mkdir -p "$EXT"
 
+# Danh sách tuỳ chọn mặc định (trang phục, màu môi...) lấy từ cấu hình của app Memorial
+if [ -d "$ROOT/node_modules/tsx" ]; then
+  (cd "$ROOT" && npx --no-install tsx photoshop-extension/tools/gen-defaults.ts >/dev/null)
+fi
+
 # Nội dung extension (chỉ những file Photoshop cần)
 cp -R "$HERE/CSXS" "$HERE/host" "$HERE/css" "$HERE/js" "$HERE/index.html" "$HERE/.debug" "$EXT/"
 

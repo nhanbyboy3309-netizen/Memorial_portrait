@@ -12,7 +12,7 @@ chạy (thư mục gốc repo, có `GEMINI_API_KEY`).
 
 ### Cách nhanh: gói cài đặt `.zip` (khuyên dùng)
 
-Tải **[`release/MemorialAI-Photoshop-v1.1.0.zip`](../release/MemorialAI-Photoshop-v1.1.0.zip)**, giải nén, tắt Photoshop rồi:
+Tải **[`release/MemorialAI-Photoshop-v1.1.2.zip`](../release/MemorialAI-Photoshop-v1.1.2.zip)**, giải nén, tắt Photoshop rồi:
 
 - **Windows**: nhấp đúp `CAI-DAT-Windows.bat`
 - **macOS**: nhấp đúp `CAI-DAT-macOS.command` (lần đầu: chuột phải › *Open* nếu macOS chặn)
@@ -100,6 +100,15 @@ Gỡ lỗi: khi panel đang mở, vào `http://localhost:8088` bằng Chrome (c�
   (`services/chromaKey.ts`) rồi trả PNG về extension.
 - Extension đặt PNG vào tài liệu (Place Embedded), co giãn giữ tỉ lệ vào đúng khung layer gốc, rasterize.
 - *Hoàn thành* gọi `POST /api/ps/sessions/:id/complete`; ảnh được lưu với `settings.origin = "photoshop"`.
+
+### Chế độ tương thích (máy chủ Memorial chưa cập nhật)
+
+Khi máy chủ chưa có các API `/api/ps/*` (bản Memorial deploy trước khi có extension), panel tự
+chuyển sang **chế độ tương thích** (di chuột lên chấm xanh để xem): dùng đúng những gì app web
+Memorial dùng — `POST /api/gemini/process` (cùng prompt với trình chỉnh sửa), Google Apps Script
+(`getConfig`, `savePhoto` cấp mã `MPddmmyyNNN`) và `POST /api/photos`. Tách nền bằng AI được xử lý
+ngay trong panel (`js/chromakey.js`, cùng thuật toán với `services/chromaKey.ts`). Danh sách tuỳ chọn
+mặc định nằm trong `js/defaults.js` (tạo từ `services/configService.ts` bằng `tools/gen-defaults.ts`).
 
 ## Biến môi trường trên máy chủ (tuỳ chọn)
 

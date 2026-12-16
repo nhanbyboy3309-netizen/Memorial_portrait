@@ -262,16 +262,216 @@ async function api(path, body) {
   return data;
 }
 
-async function loadServerOptions() {
-  const query = settings.scriptUrl ? `?surl=${encodeURIComponent(settings.scriptUrl)}` : '';
-  const data = await api('/api/ps/options' + query);
+// The panel talks to one of two kinds of Memorial server:
+//  - 'ps':      a server with the extension routes (/api/ps/*, server/photoshopRoutes.ts);
+//  - 'classic': a Memorial server without them (the app as deployed before the extension).
+//               The panel then uses what the Memorial web app itself uses: /api/gemini/process
+//               (same prompt as the editor), Google Apps Script (config + savePhoto) and
+//               /api/photos. The AI cut-out is keyed in the panel (js/chromakey.js).
+let backendMode = null;
+
+// GET/POST returning { ok, status, json, data } without throwing on HTTP errors or HTML pages.
+async function rawRequest(path, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (settings.accessToken) headers['x-memorial-token'] = settings.accessToken.trim();
+  const res = await fetch(serverBase() + path, {
+    method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch (e) { /* HTML page (SPA fallback) or empty */ }
+  return { ok: res.ok, status: res.status, json: data !== null && typeof data === 'object', data: data || {} };
+}
+
+async function callAppsScript(action, payload, timeoutMs) {
+  const url = (settings.scriptUrl || (window.MEMORIAL_DEFAULTS || {}).googleScriptUrl || '').trim();
+  if (!url) return { success: false, error: 'Thiếu Google Apps Script URL' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(Object.assign({ action }, payload, { _t: Date.now() })),
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    const text = (await res.text()).trim();
+    if (!text || text.charAt(0) === '<') return { success: false, error: 'Apps Script trả về trang HTML thay vì JSON' };
+    return JSON.parse(text);
+  } catch (e) {
+    return { success: false, error: e && e.name === 'AbortError' ? 'Hết thời gian chờ Apps Script' : String((e && e.message) || e) };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function applyOptionLists(data) {
   fillSelect('clothing', data.clothingOptions || [], true, (c) => [c.prompt, `${c.gender === 'female' ? 'Nữ' : 'Nam'} · ${c.label}`]);
   fillSelect('lipstickColor', (data.lipstickOptions || []).filter((x) => x.id !== 'none'), true, (x) => [x.id, x.label]);
   fillSelect('blushColor', (data.blushOptions || []).filter((x) => x.id !== 'none'), true, (x) => [x.id, x.label]);
   fillSelect('hairColor', (data.hairColorOptions || []).filter((x) => x.id !== 'original'), true, (x) => [x.id, x.label]);
+}
+
+async function loadClassicOptions() {
+  const defaults = window.MEMORIAL_DEFAULTS || {};
+  const result = await callAppsScript('getConfig', {}, 12000);
+  const cloud = result && result.success && result.config ? result.config : null;
+  const pick = (key) => (cloud && Array.isArray(cloud[key]) && cloud[key].length ? cloud[key] : defaults[key] || []);
+  return {
+    source: cloud ? 'cloud' : 'default',
+    clothingOptions: pick('clothingOptions'),
+    lipstickOptions: pick('lipstickOptions'),
+    blushOptions: pick('blushOptions'),
+    hairColorOptions: pick('hairColorOptions'),
+  };
+}
+
+async function loadServerOptions() {
+  const query = settings.scriptUrl ? `?surl=${encodeURIComponent(settings.scriptUrl)}` : '';
+  const ps = await rawRequest('/api/ps/options' + query);
+  let data;
+  if (ps.ok && ps.json && Array.isArray(ps.data.clothingOptions)) {
+    backendMode = 'ps';
+    data = ps.data;
+  } else if (ps.status === 401) {
+    throw new Error(ps.data.error || 'Sai mã truy cập máy chủ (401).');
+  } else {
+    const health = await rawRequest('/api/health');
+    if (!(health.ok && health.json && health.data.status === 'ok')) {
+      throw new Error(`Địa chỉ ${serverBase()} không phải máy chủ Memorial (không có /api/health).`);
+    }
+    backendMode = 'classic';
+    data = await loadClassicOptions();
+  }
+  applyOptionLists(data);
   connected = true;
   $('connDot').className = 'dot ok';
-  $('connDot').title = `Đã kết nối Memorial (${data.source === 'cloud' ? 'cấu hình Memorial' : 'cấu hình mặc định'})`;
+  $('connDot').title = `Đã kết nối Memorial${backendMode === 'classic' ? ' (chế độ tương thích)' : ''} · ${data.source === 'cloud' ? 'cấu hình Memorial' : 'cấu hình mặc định'}`;
+}
+
+// ---- backend operations ----
+const newSessionId = () => Array.from({ length: 8 }, () => '0123456789ABCDEF'.charAt(Math.floor(Math.random() * 16))).join('');
+
+async function backendCreateSession(state) {
+  if (backendMode === 'classic') return { id: newSessionId() };
+  const data = await api('/api/ps/sessions', { documentName: state.docName, width: state.width, height: state.height });
+  return { id: data.session.id };
+}
+
+const CLASSIC_TWEAKS = {
+  hair_tidy: 'Tidy stray and flyaway hairs while keeping exactly the same hairstyle, parting, length and hairline.',
+  clothes_neat: 'Make the existing clothing look clean and neatly pressed without changing its design, colour or cut.',
+  even_light: 'Even out harsh or one-sided lighting on the face and body into soft, frontal studio light, without changing any feature.',
+  posture_upright: 'Level tilted shoulders and straighten the collar slightly so the portrait looks upright and formal; keep head pose, gaze and expression unchanged.',
+};
+
+// Runs the AI on one exported layer. Returns { image (data URL), transparent, run }.
+async function backendProcess(options, imageDataUrl, keyColorChoice, matte) {
+  if (backendMode !== 'classic') {
+    return api(`/api/ps/sessions/${session.id}/process`, {
+      imageBase64: imageDataUrl, options, keyColor: keyColorChoice, matte, surl: settings.scriptUrl || undefined,
+    });
+  }
+
+  const K = window.MemorialKey;
+  const transparent = options.background === 'transparent';
+  let key = null;
+  if (transparent) {
+    key = K.KEY_COLORS[keyColorChoice] ? keyColorChoice : K.suggestKeyColor(await K.decode(imageDataUrl));
+  }
+  const beauty = {
+    smoothSkin: options.smoothSkin, blemishIntensity: options.blemishIntensity,
+    restorationIntensity: options.restorationIntensity, colorizeIntensity: options.colorizeIntensity,
+    sharpenIntensity: options.sharpenIntensity,
+    skinToneType: 'natural', skinToneIntensity: 0, lighting: 0, contrast: 0,
+    lipstickColor: options.lipstickColor || 'none', lipstickIntensity: options.lipstickIntensity,
+    blushColor: options.blushColor || 'none', blushIntensity: options.blushIntensity,
+    eyebrowIntensity: options.eyebrowIntensity, eyelashIntensity: options.eyelashIntensity,
+    contourIntensity: options.contourIntensity,
+    hairVolume: 50, hairColor: options.hairColor || 'original', makeupStyle: 'natural',
+    restorationGender: options.gender, restorationAge: options.age,
+    highlightIntensity: 0, shadowIntensity: 0, midtoneIntensity: 0,
+  };
+  const notes = (options.subjectTweaks || []).map((t) => CLASSIC_TWEAKS[t]).filter(Boolean);
+  if (transparent) {
+    const hex = K.KEY_COLORS[key].hex;
+    notes.push(`CUT-OUT MODE: ${options.isolateMainSubject
+      ? 'the subject is the ONE main person (largest / most central face); every other person, object, text, stamp, frame or paper border is background.'
+      : 'the subject is every person together with what they hold or wear; everything else is background.'} Replace the ENTIRE background with one perfectly flat pure ${hex} colour: no gradient, shadow, vignette, texture or border. Keep hair edges crisp and do not use ${hex}-like colours anywhere on the subject.`);
+  }
+  if (options.subjectPrompt) notes.push(options.subjectPrompt);
+  const customAiPrompt = notes.join(' ').trim() || undefined;
+  const complex = !!(options.clothingPrompt || customAiPrompt || beauty.restorationIntensity || beauty.colorizeIntensity ||
+    beauty.sharpenIntensity || beauty.smoothSkin || beauty.blemishIntensity || beauty.lipstickIntensity ||
+    beauty.blushIntensity || beauty.eyebrowIntensity || beauty.eyelashIntensity || beauty.contourIntensity ||
+    beauty.hairColor !== 'original');
+
+  const data = await api('/api/gemini/process', {
+    imageBase64: imageDataUrl,
+    bgType: transparent ? 'custom' : options.background,
+    customColor: transparent ? K.KEY_COLORS[key].hex : (options.background === 'custom' ? options.customBackgroundColor : undefined),
+    clothingPrompt: options.clothingPrompt,
+    beauty,
+    customAiPrompt,
+    model: complex ? 'gemini-3-pro-image' : 'gemini-3.1-flash-image',
+  });
+  if (!data.image) throw new Error('AI không trả về ảnh.');
+  let image = data.image;
+  if (transparent) {
+    const cut = K.keyOut(await K.decode(image), key, matte);
+    K.markCorners(cut);
+    image = K.encodePng(cut);
+  }
+  return { image, transparent, keyColor: key, run: session.runs.length + 1 };
+}
+
+function memorialPhotoSettings(size, sessionId) {
+  return {
+    size,
+    background: 'original',
+    info: { enabled: false, text: '', alignment: 'center', fontSize: 20, color: '#000000' },
+    beauty: {
+      smoothSkin: 0, blemishIntensity: 0, restorationIntensity: 0, colorizeIntensity: 0, sharpenIntensity: 0,
+      skinToneType: 'natural', skinToneIntensity: 0, lighting: 0, contrast: 0,
+      lipstickColor: 'none', lipstickIntensity: 0, blushColor: 'none', blushIntensity: 0,
+      eyebrowIntensity: 0, eyelashIntensity: 0, contourIntensity: 0, hairVolume: 0, makeupStyle: 'natural',
+      highlightIntensity: 0, shadowIntensity: 0, midtoneIntensity: 0,
+      cyanIntensity: 0, magentaIntensity: 0, yellowIntensity: 0, keyIntensity: 0,
+    },
+    printQuantity: 1,
+    origin: 'photoshop',
+    psSessionId: sessionId,
+  };
+}
+
+// Pushes the finished photo. Returns { id, savedToCloud, cloudError, viewerPath }.
+async function backendComplete(dataUrl, size) {
+  if (backendMode !== 'classic') {
+    return api(`/api/ps/sessions/${session.id}/complete`, { dataUrl, size, googleScriptUrl: settings.scriptUrl || undefined });
+  }
+  const timestamp = Date.now();
+  const photoSettings = memorialPhotoSettings(size, session.id);
+  let id = session.photoId;
+  let savedToCloud = false;
+  let cloudError;
+  setStatus('Đang lưu ảnh lên Memorial (Google Drive)...');
+  const cloud = await callAppsScript('savePhoto', { id, autoId: !id, dataUrl, settings: photoSettings, timestamp }, 90000);
+  if (cloud && cloud.success && cloud.id) {
+    id = String(cloud.id);
+    savedToCloud = true;
+  } else {
+    cloudError = (cloud && cloud.error) || 'Apps Script không lưu được ảnh';
+  }
+  setStatus('Đang lưu ảnh lên máy chủ Memorial...');
+  try {
+    const local = await api('/api/photos', { id, dataUrl, settings: photoSettings, timestamp });
+    if (!id && local.id) id = String(local.id);
+  } catch (e) {
+    if (!savedToCloud) throw new Error(`Không lưu được ảnh (Drive: ${cloudError}; máy chủ: ${e.message})`);
+  }
+  if (!id) throw new Error('Không nhận được mã ảnh.');
+  session.photoId = id;
+  return { success: true, id, savedToCloud, cloudError, viewerPath: `/?photoId=${encodeURIComponent(id)}` };
 }
 
 // Connects (or reconnects) to the built-in server. Returns true when connected.
@@ -397,9 +597,9 @@ async function onCreateSession() {
   if (!connected && !(await connect(true))) return;
   setBusy(true, 'Đang tạo phiên...');
   try {
-    const data = await api('/api/ps/sessions', { documentName: state.docName, width: state.width, height: state.height });
+    const created = await backendCreateSession(state);
     const rgb = await evalHost('mem_ensureRGB', { docId: state.docId });
-    session = { id: data.session.id, docId: state.docId, docName: state.docName, runs: [] };
+    session = { id: created.id, backend: backendMode, docId: state.docId, docName: state.docName, runs: [] };
     store.set('session', session);
     $('resultBox').classList.add('hidden');
     setStatus(`Đã tạo phiên ${session.id}.${rgb.converted ? ' Ảnh đã được chuyển sang RGB.' : ''} Chọn layer cần xử lý rồi bấm "Chạy AI".`);
@@ -418,8 +618,21 @@ function onCancelSession() {
   refreshUi();
 }
 
+// Makes sure the server is reachable and the session belongs to the current server mode.
+async function ensureBackend() {
+  if (!connected && !(await connect(true))) return false;
+  if (session && session.backend && session.backend !== backendMode) {
+    session = null;
+    store.set('session', null);
+    refreshUi();
+    setStatus('Máy chủ Memorial đã được cập nhật — hãy tạo phiên mới.', true);
+    return false;
+  }
+  return true;
+}
+
 async function onRunAi() {
-  if (!session) return;
+  if (!session || !(await ensureBackend())) return;
   await refreshState();
   const sel = selectedLayer();
   if (sel.error) return setStatus(sel.error, true);
@@ -437,13 +650,7 @@ async function onRunAi() {
     const inPath = tempPath('layer.png');
     await evalHost('mem_exportLayer', { docId: session.docId, layerId: layer.id, path: inPath, maxEdge: MAX_AI_EDGE });
     setStatus(`AI đang xử lý layer "${layer.name}"... (20–90 giây)`);
-    const result = await api(`/api/ps/sessions/${session.id}/process`, {
-      imageBase64: readDataUrl(inPath, 'image/png'),
-      options,
-      keyColor: $('keyColor').value,
-      matte: collectMatte(),
-      surl: settings.scriptUrl || undefined,
-    });
+    const result = await backendProcess(options, readDataUrl(inPath, 'image/png'), $('keyColor').value, collectMatte());
 
     setStatus('Đang thêm layer kết quả...');
     const isPng = result.image.startsWith('data:image/png');
@@ -496,7 +703,7 @@ async function onCutoutOnly() {
 }
 
 async function onFinish() {
-  if (!session) return;
+  if (!session || !(await ensureBackend())) return;
   if (!(await sessionDocOpen())) return setStatus(`Tài liệu "${session.docName}" đã đóng.`, true);
   const format = $('exportFormat').value;
   setBusy(true, 'Đang xuất ảnh hoàn chỉnh...');
@@ -508,11 +715,7 @@ async function onFinish() {
       throw new Error(`Ảnh ${exported.width}×${exported.height}px quá nặng để tải lên${format === 'png' ? ' — chọn định dạng JPG' : ''}.`);
     }
     setStatus('Đang đẩy ảnh lên Memorial...');
-    const result = await api(`/api/ps/sessions/${session.id}/complete`, {
-      dataUrl: readDataUrl(outPath, format === 'png' ? 'image/png' : 'image/jpeg'),
-      size: $('photoSize').value,
-      googleScriptUrl: settings.scriptUrl || undefined,
-    });
+    const result = await backendComplete(readDataUrl(outPath, format === 'png' ? 'image/png' : 'image/jpeg'), $('photoSize').value);
     lastResultUrl = serverBase() + result.viewerPath;
     let savedNote = '';
     lastSavedFolder = '';
