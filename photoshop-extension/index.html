@@ -185,10 +185,19 @@
     </div>
     <label class="check"><input type="checkbox" id="saveLocal" checked /> Lưu vào máy: ảnh + file PSD giữ nguyên layer</label>
     <p class="hint">Ảnh xuất đúng khung và độ phân giải của tài liệu (giữ nguyên layout). Lưu cạnh file PSD gốc, thư mục <b>Memorial</b> (tài liệu chưa lưu: Pictures › Memorial AI).</p>
+    <label class="check"><input type="checkbox" id="openPrint" checked /> Ghép vào trang in A4 của Memorial (logo + mã QR) và mở trong Photoshop</label>
     <button id="finish" class="btn finish">✔ Hoàn thành & đẩy ảnh lên Memorial</button>
     <div id="resultBox" class="result hidden">
-      <div>Đã đẩy lên Memorial: <b id="resultId"></b></div>
+      <div class="qr-row">
+        <div>
+          <div class="qr-title">Mã QR ảnh</div>
+          <div>ID: <b id="resultId"></b></div>
+        </div>
+        <img id="resultQr" class="qr hidden" alt="QR" />
+      </div>
       <div class="hint" id="resultNote"></div>
+      <img id="sheetPreview" class="sheet-preview hidden" alt="Trang in A4" />
+      <button id="openPrintAgain" class="btn primary hidden">🖨 Mở trang in A4 trong Photoshop</button>
       <button id="openResult" class="btn secondary">Mở ảnh trên Memorial</button>
       <button id="openFolder" class="btn secondary hidden">Mở thư mục ảnh đã lưu</button>
     </div>
@@ -199,6 +208,7 @@
   <script src="js/config.js"></script>
   <script src="js/defaults.js"></script>
   <script src="js/chromakey.js"></script>
+  <script src="js/printsheet.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

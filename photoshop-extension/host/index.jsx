@@ -353,3 +353,15 @@ function mem_savePsdCopy(a) {
         return { path: a.path };
     });
 }
+
+// Opens the Memorial print page (A4 PNG built by the panel) as a new document at 300 DPI
+// (no resampling), so File › Print prints it at its real A4 size.
+function mem_openPrintSheet(a) {
+    return mem__run(function () {
+        var doc = app.open(new File(a.path));
+        if (Math.abs(doc.resolution - (a.dpi || 300)) > 0.01) {
+            doc.resizeImage(undefined, undefined, a.dpi || 300, ResampleMethod.NONE);
+        }
+        return { name: doc.name, width: doc.width.as('px'), height: doc.height.as('px'), resolution: doc.resolution };
+    });
+}

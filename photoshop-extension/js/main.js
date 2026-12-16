@@ -51,6 +51,8 @@ let psState = { hasDoc: false }; // last result of mem_getState()
 let busy = false;
 let lastResultUrl = '';
 let lastSavedFolder = '';
+let lastSheetPath = '';
+let printConfigCache = null;
 
 // ---------------- UI: sliders & options ----------------
 const SLIDERS = {
@@ -731,11 +733,42 @@ async function onFinish() {
       }
     }
     $('openFolder').classList.toggle('hidden', !lastSavedFolder);
+
+    // QR + A4 print page, exactly like the Memorial print step.
+    const qrUrl = window.MemorialPrint.qrImageUrl(lastResultUrl);
+    $('resultQr').src = qrUrl;
+    $('resultQr').classList.remove('hidden');
+    let printNote = '';
+    lastSheetPath = '';
+    $('sheetPreview').classList.add('hidden');
+    if ($('openPrint').checked) {
+      setStatus('Đang ghép ảnh vào trang in A4...');
+      try {
+        const sheet = await window.MemorialPrint.buildSheet({
+          photoDataUrl: readDataUrl(outPath, format === 'png' ? 'image/png' : 'image/jpeg'),
+          size: $('photoSize').value,
+          config: await loadPrintConfig(),
+          qrUrl,
+        });
+        const sheetPath = pathLib.join(lastSavedFolder || tempPath(''), `${result.id}_trang-in-A4.png`);
+        fs.writeFileSync(sheetPath, NodeBuffer.from(sheet.dataUrl.slice(sheet.dataUrl.indexOf(',') + 1), 'base64'));
+        lastSheetPath = sheetPath;
+        $('sheetPreview').src = sheet.dataUrl;
+        $('sheetPreview').classList.remove('hidden');
+        setStatus('Đang mở trang in trong Photoshop...');
+        await evalHost('mem_openPrintSheet', { path: sheetPath, dpi: window.MemorialPrint.DPI });
+        printNote = `\nĐã mở trang in A4 (300 DPI) trong Photoshop: File › Print để in.` +
+          (sheet.qrLoaded ? '' : ' Chưa tải được mã QR (kiểm tra Internet) — trang in chưa có QR.');
+      } catch (e) {
+        printNote = `\nChưa ghép được trang in: ${e.message}`;
+      }
+    }
+    $('openPrintAgain').classList.toggle('hidden', !lastSheetPath);
     $('resultId').textContent = result.id;
     $('resultNote').textContent = (result.savedToCloud
       ? 'Đã lưu lên Memorial (Google Drive) và máy chủ.'
       : `Đã lưu trên máy chủ Memorial; chưa lưu được lên Google Drive${result.cloudError ? ` (${result.cloudError})` : ''}.`) +
-      `\n${lastResultUrl}` + savedNote;
+      `\n${lastResultUrl}` + savedNote + printNote;
     $('resultBox').classList.remove('hidden');
     setStatus(`Hoàn thành phiên ${session.id} → mã ảnh ${result.id}.`);
     session = null;
@@ -756,6 +789,31 @@ function saveLocalCopies(id, exportedPath, format, docFolder) {
   fs.mkdirSync(folder, { recursive: true });
   fs.copyFileSync(exportedPath, pathLib.join(folder, `${id}.${format}`));
   return folder;
+}
+
+// Print page settings (shop name, logo, QR footer) from the Memorial cloud config, else defaults.
+async function loadPrintConfig() {
+  if (printConfigCache) return printConfigCache;
+  const d = window.MEMORIAL_DEFAULTS || {};
+  const result = await callAppsScript('getConfig', {}, 12000);
+  const c = result && result.success && result.config ? result.config : {};
+  printConfigCache = {
+    shopName: c.shopName || d.shopName || '',
+    logoUrl: c.logoUrl !== undefined ? c.logoUrl : d.logoUrl,
+    showPrintQrFooter: c.showPrintQrFooter !== undefined ? c.showPrintQrFooter : d.showPrintQrFooter,
+    printQrFooterTransparent: c.printQrFooterTransparent !== undefined ? c.printQrFooterTransparent : d.printQrFooterTransparent,
+  };
+  return printConfigCache;
+}
+
+async function openPrintAgain() {
+  if (!lastSheetPath) return;
+  try {
+    await evalHost('mem_openPrintSheet', { path: lastSheetPath, dpi: window.MemorialPrint.DPI });
+    setStatus('Đã mở trang in A4 trong Photoshop.');
+  } catch (e) {
+    setStatus('Không mở được trang in: ' + e.message, true);
+  }
 }
 
 function openFolder() {
@@ -840,6 +898,7 @@ async function init() {
   $('finish').addEventListener('click', onFinish);
   $('openResult').addEventListener('click', openResult);
   $('openFolder').addEventListener('click', openFolder);
+  $('openPrintAgain').addEventListener('click', openPrintAgain);
   $('background').addEventListener('change', () => { updateBackgroundUi(); saveOptions(); });
   ['age', 'clothing', 'lipstickColor', 'blushColor', 'hairColor', 'keyColor', 'hideSource',
     'isolateMainSubject', 'subjectPrompt', 'customBackgroundColor']

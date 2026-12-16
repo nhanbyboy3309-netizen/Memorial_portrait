@@ -12,7 +12,7 @@ chạy (thư mục gốc repo, có `GEMINI_API_KEY`).
 
 ### Cách nhanh: gói cài đặt `.zip` (khuyên dùng)
 
-Tải **[`release/MemorialAI-Photoshop-v1.1.2.zip`](../release/MemorialAI-Photoshop-v1.1.2.zip)**, giải nén, tắt Photoshop rồi:
+Tải **[`release/MemorialAI-Photoshop-v1.1.3.zip`](../release/MemorialAI-Photoshop-v1.1.3.zip)**, giải nén, tắt Photoshop rồi:
 
 - **Windows**: nhấp đúp `CAI-DAT-Windows.bat`
 - **macOS**: nhấp đúp `CAI-DAT-macOS.command` (lần đầu: chuột phải › *Open* nếu macOS chặn)
@@ -86,6 +86,11 @@ Gỡ lỗi: khi panel đang mở, vào `http://localhost:8088` bằng Chrome (c�
    **giữ nguyên layout** (đúng khung, kích thước pixel và độ phân giải của tài liệu, không thu nhỏ),
    lưu lên Google Drive qua Apps Script và máy chủ Memorial, hiện **mã ảnh** và nút
    *Mở ảnh trên Memorial* (trang xem/in/QR của ảnh).
+   Panel hiện **mã QR** của ảnh (dẫn tới trang xem ảnh `/?photoId=<mã>`, giống trang in Memorial) và,
+   nếu bật *Ghép vào trang in A4*, dựng **trang in A4 300 DPI đúng layout trang in của Memorial**
+   (20x30: ảnh 200×300 mm giữa tờ, hàng logo + tên tiệm + QR ở 20 mm dưới cùng theo cấu hình Admin;
+   3x4/4x6/5x5: ảnh xếp lưới có đường cắt) rồi **mở trong Photoshop** để *File › Print*. Ảnh được
+   đặt vừa khung không méo (giữ nguyên layout). Trang in được lưu thành `<mã ảnh>_trang-in-A4.png`.
    Nếu bật *Lưu vào máy*, extension lưu thêm `<mã ảnh>.jpg|png` và `<mã ảnh>.psd` (giữ nguyên mọi layer)
    vào thư mục `Memorial` cạnh file PSD gốc (tài liệu chưa lưu: `Pictures/Memorial AI`).
 

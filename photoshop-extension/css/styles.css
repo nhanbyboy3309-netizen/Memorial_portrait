@@ -68,3 +68,10 @@ textarea { height: 56px; }
 .badge.purple { background: #8957e5; }
 .badge.teal { background: #138a7a; }
 .btn.reset { width: auto; padding: 7px 14px; }
+
+/* Kết quả: mã QR + trang in A4 (giống trang in Memorial) */
+.qr-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.qr-title { font-size: 10px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.8; }
+.qr { width: 84px; height: 84px; background: #fff; padding: 3px; border-radius: 4px; }
+.sheet-preview { display: block; width: 100%; margin-top: 8px; background: #fff; border-radius: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+#resultNote { white-space: pre-line; word-break: break-all; }
