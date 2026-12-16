@@ -75,3 +75,8 @@ textarea { height: 56px; }
 .qr { width: 84px; height: 84px; background: #fff; padding: 3px; border-radius: 4px; }
 .sheet-preview { display: block; width: 100%; margin-top: 8px; background: #fff; border-radius: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
 #resultNote { white-space: pre-line; word-break: break-all; }
+
+/* Logo ứng dụng (logo Memorial trong Admin, hoặc logo mặc định của extension) */
+.app-logo { width: 34px; height: 34px; object-fit: contain; border-radius: 8px; margin-right: 8px; flex: none; }
+.app-logo.custom { background: #fff; padding: 2px; box-sizing: border-box; }
+.header .brand { flex: 1; min-width: 0; }

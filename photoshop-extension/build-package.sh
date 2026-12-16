@@ -21,7 +21,7 @@ if [ -d "$ROOT/node_modules/tsx" ]; then
 fi
 
 # Nội dung extension (chỉ những file Photoshop cần)
-cp -R "$HERE/CSXS" "$HERE/host" "$HERE/css" "$HERE/js" "$HERE/index.html" "$HERE/.debug" "$EXT/"
+cp -R "$HERE/CSXS" "$HERE/host" "$HERE/css" "$HERE/js" "$HERE/icons" "$HERE/index.html" "$HERE/.debug" "$EXT/"
 
 # Cấu hình kết nối cài sẵn: biến môi trường (nếu có) ghi đè giá trị trong js/config.js
 #   MEMORIAL_SERVER_URL=https://... PS_EXTENSION_TOKEN=... MEMORIAL_SCRIPT_URL=... npm run package:ps

@@ -43,6 +43,12 @@
             <MinSize><Height>420</Height><Width>260</Width></MinSize>
             <MaxSize><Height>4000</Height><Width>2000</Width></MaxSize>
           </Geometry>
+          <Icons>
+            <Icon Type="Normal">./icons/icon-normal.png</Icon>
+            <Icon Type="RollOver">./icons/icon-rollover.png</Icon>
+            <Icon Type="DarkNormal">./icons/icon-dark-normal.png</Icon>
+            <Icon Type="DarkRollOver">./icons/icon-dark-rollover.png</Icon>
+          </Icons>
         </UI>
       </DispatchInfo>
     </Extension>

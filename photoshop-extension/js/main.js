@@ -744,11 +744,13 @@ async function onFinish() {
     if ($('openPrint').checked) {
       setStatus('Đang ghép ảnh vào trang in A4...');
       try {
+        const printCfg = Object.assign({}, await loadPrintConfig());
+        if (printCfg.logoUrl) printCfg.logoUrl = await resolveImage(printCfg.logoUrl);
         const sheet = await window.MemorialPrint.buildSheet({
           photoDataUrl: readDataUrl(outPath, format === 'png' ? 'image/png' : 'image/jpeg'),
           size: $('photoSize').value,
-          config: await loadPrintConfig(),
-          qrUrl,
+          config: printCfg,
+          qrUrl: await resolveImage(qrUrl),
         });
         const sheetPath = pathLib.join(lastSavedFolder || tempPath(''), `${result.id}_trang-in-A4.png`);
         fs.writeFileSync(sheetPath, NodeBuffer.from(sheet.dataUrl.slice(sheet.dataUrl.indexOf(',') + 1), 'base64'));
@@ -789,6 +791,46 @@ function saveLocalCopies(id, exportedPath, format, docFolder) {
   fs.mkdirSync(folder, { recursive: true });
   fs.copyFileSync(exportedPath, pathLib.join(folder, `${id}.${format}`));
   return folder;
+}
+
+// Downloads an image through CEP's Node.js (no browser CORS limits, follows redirects such as
+// Google Drive links) and returns it as a data URL. Falls back to the URL itself.
+function resolveImage(url, depth) {
+  depth = depth || 0;
+  if (!url || /^data:/.test(url) || !nodeRequire) return Promise.resolve(url);
+  return new Promise((resolve) => {
+    let lib;
+    try { lib = nodeRequire(/^https:/i.test(url) ? 'https' : 'http'); } catch (e) { return resolve(url); }
+    if (!lib || !lib.get) return resolve(url);
+    const req = lib.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 MemorialAI' } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && depth < 5) {
+        res.resume();
+        resolve(resolveImage(new URL(res.headers.location, url).href, depth + 1));
+        return;
+      }
+      const type = String(res.headers['content-type'] || '').split(';')[0];
+      if (res.statusCode !== 200 || !/^image\//.test(type)) { res.resume(); resolve(url); return; }
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve(`data:${type};base64,${NodeBuffer.concat(chunks).toString('base64')}`));
+    });
+    req.on('error', () => resolve(url));
+    req.setTimeout(15000, () => { req.destroy(); resolve(url); });
+  });
+}
+
+// Shows the Memorial app logo (Admin › logo) in the panel header; keeps the built-in logo otherwise.
+async function showAppLogo() {
+  try {
+    const cfg = await loadPrintConfig();
+    if (cfg.shopName) $('appLogo').title = cfg.shopName;
+    if (!cfg.logoUrl) return;
+    const src = await resolveImage(cfg.logoUrl);
+    const img = $('appLogo');
+    img.onerror = () => { img.onerror = null; img.src = 'icons/logo.png'; img.classList.remove('custom'); };
+    img.src = src;
+    img.classList.add('custom');
+  } catch (e) { /* keep the built-in logo */ }
 }
 
 // Print page settings (shop name, logo, QR footer) from the Memorial cloud config, else defaults.
@@ -927,7 +969,7 @@ async function init() {
   session = store.get('session', null);
   if (session && !(await sessionDocOpen())) { session = null; store.set('session', null); }
 
-  connect(true);
+  connect(true).then(showAppLogo);
   refreshUi();
   poll();
 }
