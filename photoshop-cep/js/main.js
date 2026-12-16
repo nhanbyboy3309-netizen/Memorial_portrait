@@ -84,7 +84,11 @@ const DEFAULTS = {
   generalAction: '',
   watchPath: '',
   outPath: '',
-  captureUrl: '',
+  camMode: 'dcc', // 'dcc': điều khiển máy ảnh qua digiCamControl; 'folder': theo dõi thư mục (EOS Utility)
+  dccUrl: 'http://localhost:5513',
+  dccMirror: false,
+  dccLive: true,
+  autoUpdateCheck: true,
   camDeviceId: '',
   camMirror: true,
   camTimer: false,
@@ -420,6 +424,7 @@ function selectTab(tab) {
   ['camera', 'webcam', 'file'].forEach((t) => $('tab-' + t).classList.toggle('hidden', t !== tab));
   if (tab !== 'webcam') stopCam();
   if (tab !== 'camera' && watching) stopWatching(true);
+  updateDccLive();
 }
 
 // --- Máy ảnh: theo dõi thư mục ---
@@ -528,14 +533,129 @@ function stopWatching(silent) {
   if (!silent) setStatus('Đã dừng nhận ảnh.');
 }
 
-async function triggerCapture() {
-  if (!settings.captureUrl) return setStatus('Chưa cài URL lệnh chụp digiCamControl. Hãy bấm chụp trên máy ảnh / EOS Utility.', 'error');
-  try {
-    await fetch(settings.captureUrl);
-    setStatus('Đã gửi lệnh chụp. Đang chờ ảnh…', 'ok');
-  } catch (e) {
-    setStatus('Không gửi được lệnh chụp: ' + errMsg(e), 'error');
+// --- Máy ảnh qua digiCamControl (js/dcc.js) ---
+let dccOk = false;
+let dccLiveRunning = false;
+let dccShooting = false;
+
+function selectCamMode(mode) {
+  settings.camMode = mode;
+  persist();
+  document.querySelectorAll('#camModeSeg button').forEach((b) => b.classList.toggle('active', b.dataset.mode === mode));
+  $('camMode-dcc').classList.toggle('hidden', mode !== 'dcc');
+  $('camMode-folder').classList.toggle('hidden', mode !== 'folder');
+  if (mode === 'dcc') {
+    if (watching) stopWatching(true);
+    dccConnect();
+  } else {
+    updateDccLive();
+    if (settings.watchPath && !watching && fs.existsSync(settings.watchPath)) startWatching();
   }
+}
+
+function setDccState(ok, text) {
+  dccOk = ok;
+  $('dccState').textContent = ok ? '● đã kết nối' : '● chưa kết nối';
+  $('dccState').className = 'badge ' + (ok ? 'on' : 'off');
+  $('dccCams').textContent = text || '';
+  $('dccShoot').disabled = !ok;
+  if (!ok) $('dccHelp').open = true;
+}
+
+async function dccConnect(showStatus) {
+  try {
+    const r = await IDBDcc.status(settings.dccUrl);
+    if (!r.cameras.length) {
+      setDccState(false, 'digiCamControl chạy nhưng chưa thấy máy ảnh');
+      if (showStatus) setStatus('digiCamControl chưa nhận máy ảnh: cắm USB, bật máy, tắt EOS Utility.', 'error');
+    } else {
+      setDccState(true, 'Máy: ' + r.cameras.join(', '));
+      if (showStatus) setStatus('Đã kết nối máy ảnh qua digiCamControl.', 'ok');
+    }
+  } catch (e) {
+    setDccState(false, '');
+    if (showStatus || settings.tab === 'camera') setStatus(errMsg(e), 'error');
+  }
+  updateDccLive();
+  return dccOk;
+}
+
+// Live view chạy khi: tab Máy ảnh + chế độ digiCamControl + đã kết nối + không có khung lớn
+// + không đang làm ảnh cho khách (đỡ tốn pin máy ảnh khi đang chỉnh ảnh).
+function dccLiveWanted() {
+  return settings.tab === 'camera' && settings.camMode === 'dcc' && dccOk && settings.dccLive &&
+    !bigCamOpen && !dccShooting && (!session || session.phase === 'done');
+}
+
+function updateDccLive() {
+  if (dccLiveWanted() && !dccLiveRunning) dccLiveLoop();
+  if (!dccLiveWanted()) $('dccMsg').textContent = !dccOk ? 'Chưa kết nối digiCamControl'
+    : bigCamOpen ? 'Đang chụp ở khung lớn' : dccShooting ? 'Đang chụp…' : 'Live view đang tạm dừng';
+  $('dccMsg').classList.toggle('hidden', dccLiveWanted());
+}
+
+async function dccLiveLoop() {
+  dccLiveRunning = true;
+  const img = $('dccLive');
+  let fails = 0;
+  while (dccLiveWanted()) {
+    const ok = await new Promise((done) => {
+      img.onload = () => done(true);
+      img.onerror = () => done(false);
+      img.src = IDBDcc.liveUrl(settings.dccUrl);
+    });
+    if (ok) {
+      fails = 0;
+      $('dccMsg').classList.add('hidden');
+      layoutDccFrame();
+      await new Promise((r) => setTimeout(r, 60));
+    } else {
+      fails++;
+      $('dccMsg').textContent = 'Đang chờ live view từ máy ảnh…';
+      $('dccMsg').classList.remove('hidden');
+      await new Promise((r) => setTimeout(r, Math.min(3000, 400 * fails)));
+      if (fails === 8) dccConnect(false);
+    }
+  }
+  dccLiveRunning = false;
+  updateDccLive();
+}
+
+function layoutDccFrame() {
+  const img = $('dccLive');
+  const vw = img.naturalWidth || 3, vh = img.naturalHeight || 2;
+  $('dccBox').style.aspectRatio = vw + ' / ' + vh;
+  const lines = enabledLines();
+  const ratio = target(lines.length ? lines[0].size : '3x4').ratio;
+  let fw = 1, fh = (vw / vh) / ratio;
+  if (fh > 1) { fh = 1; fw = ratio / (vw / vh); }
+  $('dccFrame').style.width = (fw * 100) + '%';
+  $('dccFrame').style.height = (fh * 100) + '%';
+  img.style.transform = settings.dccMirror ? 'scaleX(-1)' : '';
+}
+
+async function shootDcc() {
+  if (dccShooting || busy) return;
+  if (session && session.phase !== 'done') return setStatus('Đang làm ảnh cho khách: Hoàn tất xong rồi mới chụp ảnh mới.', 'error');
+  if (settings.camTimer) {
+    const c = $('dccCount');
+    c.classList.remove('hidden');
+    for (let n = 3; n > 0; n--) { c.textContent = n; await new Promise((r) => setTimeout(r, 1000)); }
+    c.classList.add('hidden');
+  }
+  dccShooting = true;
+  updateDccLive();
+  let file = '';
+  try {
+    setStatus('Đang chụp…');
+    file = await IDBDcc.capture(settings.dccUrl, path.join(tmpDir(), 'dcc'));
+  } catch (e) {
+    setStatus(errMsg(e), 'error');
+  } finally {
+    dccShooting = false;
+  }
+  if (file) await startSession(file);
+  updateDccLive();
 }
 
 // --- Webcam ---
@@ -669,12 +789,19 @@ function cepListen(type, fn) {
   });
 }
 
+function bigCamSource() {
+  return settings.tab === 'camera' && settings.camMode === 'dcc' ? 'dcc' : 'webcam';
+}
+
 function bigCamConfig() {
   const lines = enabledLines();
   const big = lines.length ? lines[0] : { size: '3x4' };
+  const dcc = bigCamSource() === 'dcc';
   return {
+    source: dcc ? 'dcc' : 'webcam',
+    dccUrl: settings.dccUrl,
     deviceId: settings.camDeviceId,
-    mirror: !!settings.camMirror,
+    mirror: dcc ? !!settings.dccMirror : !!settings.camMirror,
     timer: !!settings.camTimer,
     ratio: target(big.size).ratio,
     label: lines.map((l) => SIZES[l.size].label + ' ×' + l.qty).join(' + '),
@@ -685,7 +812,7 @@ function bigCamConfig() {
 
 function renderBigCam() {
   $('camBigNote').classList.toggle('hidden', !bigCamOpen);
-  $('camBig').textContent = bigCamOpen ? '↻ Đưa khung lớn lên trước' : '🔍 Khung chụp lớn';
+  ['camBig', 'dccBig'].forEach((id) => { $(id).textContent = bigCamOpen ? '↻ Đưa khung lớn lên trước' : '🔍 Khung chụp lớn'; });
 }
 
 function openBigCam() {
@@ -694,22 +821,28 @@ function openBigCam() {
   if (session && session.phase !== 'done') {
     return setStatus('Đang làm ảnh cho khách: Hoàn tất xong rồi mới chụp ảnh mới.', 'error');
   }
+  if (bigCamSource() === 'dcc' && !dccOk) return setStatus('Chưa kết nối digiCamControl: bấm ⟳ để kiểm tra.', 'error');
   stopCam(); // một webcam chỉ mở được ở một nơi
   bigCamOpen = true;
   renderBigCam();
+  updateDccLive();
   cep.requestOpenExtension(CAM_EXT_ID, '');
   cepDispatch(CAM_EV.config, bigCamConfig()); // nếu cửa sổ đã mở sẵn
 }
 
 function bigCamBack(d) {
   bigCamOpen = false;
-  if (d && d.deviceId) settings.camDeviceId = d.deviceId;
-  if (d && d.mirror !== undefined) settings.camMirror = !!d.mirror;
+  const dcc = d && d.source === 'dcc';
+  if (d && d.deviceId && !dcc) settings.camDeviceId = d.deviceId;
+  if (d && d.mirror !== undefined) settings[dcc ? 'dccMirror' : 'camMirror'] = !!d.mirror;
   if (d && d.timer !== undefined) settings.camTimer = !!d.timer;
   persist();
   $('camMirror').checked = !!settings.camMirror;
   $('camTimer').checked = !!settings.camTimer;
+  $('dccMirror').checked = !!settings.dccMirror;
+  $('dccTimer').checked = !!settings.camTimer;
   renderBigCam();
+  updateDccLive();
 }
 
 function initBigCam() {
@@ -729,7 +862,8 @@ function initBigCam() {
 let bigCamTimer = null;
 function scheduleBigCam() {
   clearTimeout(bigCamTimer);
-  if (!settings.bigCamAuto || settings.tab !== 'webcam' || bigCamOpen) return;
+  if (!settings.bigCamAuto || bigCamOpen) return;
+  if (!(settings.tab === 'webcam' || (settings.tab === 'camera' && settings.camMode === 'dcc' && dccOk))) return;
   if (session && session.phase !== 'done') return;
   if (!enabledLines().length) return;
   bigCamTimer = setTimeout(openBigCam, 1500);
@@ -745,8 +879,8 @@ async function autoStartSource() {
   if (settings.tab === 'webcam') {
     await listCams();
     await startCam();
-  } else if (settings.tab === 'camera' && settings.watchPath && fs.existsSync(settings.watchPath)) {
-    startWatching();
+  } else if (settings.tab === 'camera') {
+    selectCamMode(settings.camMode === 'folder' ? 'folder' : 'dcc');
   }
 }
 
@@ -1372,6 +1506,7 @@ const ICONS = { wait: '○', frame: '✂', ask: '?', manual: '✋', saving: '⏳
 
 // Vẽ lại tiến trình + bật/tắt nút theo bước hiện tại: mỗi lúc chỉ một nút chính.
 function render() {
+  if (typeof updateDccLive === 'function' && $('dccMsg')) updateDccLive();
   const prog = $('progress');
   prog.innerHTML = '';
   const lines = session ? session.lines : enabledLines();
@@ -1495,14 +1630,14 @@ function showBeautyValues() {
 function readSettingsForm() {
   settings.scriptUrl = $('scriptUrl').value.trim() || DEFAULT_SCRIPT_URL;
   settings.appUrl = $('appUrl').value.trim() || DEFAULT_APP_URL;
-  settings.captureUrl = $('captureUrl').value.trim();
+  settings.dccUrl = $('dccUrl').value.trim() || 'http://localhost:5513';
   persist();
 }
 
 function initForm() {
   $('scriptUrl').value = settings.scriptUrl;
   $('appUrl').value = settings.appUrl;
-  $('captureUrl').value = settings.captureUrl;
+  $('dccUrl').value = settings.dccUrl;
   $('autoBg').checked = !!settings.autoBg;
   $('autoProcess').checked = !!settings.autoProcess;
   $('camMirror').checked = !!settings.camMirror;
@@ -1523,7 +1658,7 @@ function bind() {
   document.querySelectorAll('#sourceTabs .tab').forEach((b) => b.addEventListener('click', async () => {
     selectTab(b.dataset.tab);
     if (b.dataset.tab === 'webcam') { await listCams(); await startCam(); }
-    if (b.dataset.tab === 'camera' && settings.watchPath && !watching) startWatching();
+    if (b.dataset.tab === 'camera') selectCamMode(settings.camMode === 'folder' ? 'folder' : 'dcc');
   }));
 
   $('pickWatch').addEventListener('click', () => {
@@ -1536,7 +1671,16 @@ function bind() {
     startWatching();
   });
   $('toggleWatch').addEventListener('click', () => (watching ? stopWatching() : startWatching()));
-  $('captureBtn').addEventListener('click', triggerCapture);
+  document.querySelectorAll('#camModeSeg button').forEach((b) => b.addEventListener('click', () => selectCamMode(b.dataset.mode)));
+  $('dccCheck').addEventListener('click', () => dccConnect(true));
+  $('dccShoot').addEventListener('click', shootDcc);
+  $('dccBig').addEventListener('click', openBigCam);
+  $('dccMirror').checked = !!settings.dccMirror;
+  $('dccTimer').checked = !!settings.camTimer;
+  $('dccLiveOn').checked = !!settings.dccLive;
+  $('dccMirror').addEventListener('change', () => { settings.dccMirror = $('dccMirror').checked; persist(); layoutDccFrame(); });
+  $('dccTimer').addEventListener('change', () => { settings.camTimer = $('dccTimer').checked; $('camTimer').checked = settings.camTimer; persist(); });
+  $('dccLiveOn').addEventListener('change', () => { settings.dccLive = $('dccLiveOn').checked; persist(); updateDccLive(); });
 
   $('camToggle').addEventListener('click', () => (camStream ? stopCam() : startCam()));
   $('camDevice').addEventListener('change', () => { settings.camDeviceId = $('camDevice').value; if (camStream) startCam(); });
@@ -1650,6 +1794,8 @@ function loadSettings() {
   settings = { ...JSON.parse(JSON.stringify(DEFAULTS)), ...saved };
   settings.bgActions = settings.bgActions || {};
   settings.colorPreset = { ...ZERO_COLOR, ...(settings.colorPreset || {}) };
+  // Bản trước chưa có digiCamControl: ai đang theo dõi thư mục thì giữ chế độ thư mục.
+  if (!saved.camMode && saved.watchPath) settings.camMode = 'folder';
   // Bản trước chỉ có 1 khổ (size / quantity / bgKey).
   const lines = JSON.parse(JSON.stringify(DEFAULTS.lines));
   if (saved.lines) SIZE_ORDER.forEach((k) => { if (saved.lines[k]) lines[k] = { ...lines[k], ...saved.lines[k] }; });
@@ -1720,6 +1866,66 @@ async function updatePanelIcons(url) {
   });
 }
 
+// ----------------------------- CẬP NHẬT (js/update.js) -----------------------------
+
+let updateInfo = null;
+
+function showUpdateBar() {
+  $('updateBar').classList.toggle('hidden', !updateInfo);
+  if (updateInfo) {
+    $('updateText').textContent = 'Có bản mới v' + updateInfo.version + ' (đang dùng v' + IDBUpdate.current() + ').';
+    $('updateText').title = updateInfo.notes || '';
+  }
+}
+
+async function checkUpdate(manual) {
+  $('appVersion').textContent = 'Đang dùng v' + IDBUpdate.current();
+  try {
+    updateInfo = await IDBUpdate.check();
+    showUpdateBar();
+    if (manual) {
+      if (updateInfo) setStatus('Có bản mới v' + updateInfo.version + ': bấm ⬇ Cập nhật ở đầu panel.', 'ok');
+      else setStatus('Đang dùng bản mới nhất (v' + IDBUpdate.current() + ').', 'ok');
+    }
+  } catch (e) {
+    if (manual) setStatus('Không kiểm tra được bản mới: ' + errMsg(e), 'error');
+  }
+}
+
+async function installUpdate() {
+  if (!updateInfo) return;
+  if (session && session.phase !== 'done') return setStatus('Đang làm ảnh cho khách: Hoàn tất xong rồi hãy cập nhật.', 'error');
+  await run('Cập nhật lỗi', async () => {
+    const ext = await IDBUpdate.install(updateInfo, (m) => setStatus(m));
+    localStorage.setItem('idbooth.v2.justUpdated', updateInfo.version);
+    // Nạp lại phần chạy trong Photoshop (host.jsx) rồi tải lại panel.
+    const jsx = path.join(ext, 'jsx', 'host.jsx').replace(/\\/g, '/');
+    await new Promise((ok) => window.__adobe_cep__.evalScript('$.evalFile(new File(' + JSON.stringify(jsx) + '))', () => ok()));
+    setStatus('Đã cài bản v' + updateInfo.version + '. Đang tải lại panel…', 'ok');
+    setTimeout(() => location.reload(), 800);
+  });
+}
+
+function initUpdate() {
+  $('appVersion').textContent = 'Đang dùng v' + IDBUpdate.current();
+  $('autoUpdateCheck').checked = !!settings.autoUpdateCheck;
+  $('autoUpdateCheck').addEventListener('change', () => { settings.autoUpdateCheck = $('autoUpdateCheck').checked; persist(); });
+  $('checkUpdate').addEventListener('click', () => checkUpdate(true));
+  $('updateNow').addEventListener('click', installUpdate);
+  $('updateLater').addEventListener('click', () => { updateInfo = null; showUpdateBar(); });
+  const just = localStorage.getItem('idbooth.v2.justUpdated');
+  if (just) {
+    localStorage.removeItem('idbooth.v2.justUpdated');
+    // Báo ở thanh đầu panel (dòng trạng thái còn bị các bước khởi động ghi đè).
+    $('updateText').textContent = '✓ Đã cập nhật lên v' + just + '. Có lỗi thì tắt và mở lại Photoshop.';
+    $('updateNow').classList.add('hidden');
+    $('updateLater').textContent = 'OK';
+    $('updateBar').classList.remove('hidden');
+    setTimeout(() => { $('updateNow').classList.remove('hidden'); $('updateLater').textContent = 'Để sau'; showUpdateBar(); }, 15000);
+  }
+  if (settings.autoUpdateCheck) setTimeout(() => checkUpdate(false), 4000);
+}
+
 async function init() {
   applyTheme();
   loadSettings();
@@ -1727,6 +1933,7 @@ async function init() {
   initForm();
   renderBrand();
   bind();
+  initUpdate();
   loadActions(false);
   syncConfig(false);
   autoStartSource();

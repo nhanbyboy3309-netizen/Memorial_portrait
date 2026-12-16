@@ -63,6 +63,11 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
 
 **Viền tách nền**: sau Select Subject, panel tự làm mịn viền (bán kính thông minh cho tóc, kéo viền vào một chút để không còn quầng màu nền cũ). Cần sửa thêm thì bấm **🪄 Sửa viền tách nền**: Photoshop mở *Select and Mask* trên mặt nạ lớp *Nguoi*; quét **Refine Edge Brush (R)** dọc viền tóc, chỉnh *Smooth / Shift Edge* nếu cần, rồi bấm OK.
 
+**Máy ảnh điều khiển trực tiếp (digiCamControl)**: tab *Máy ảnh › Điều khiển trực tiếp*. Panel nói chuyện với [digiCamControl](https://digicamcontrol.com) (miễn phí, Windows) qua web server nội bộ của nó: hiện **live view** của máy ảnh có khung tỉ lệ, bấm **📸 Chụp** (hoặc Space ở khung chụp lớn) là máy chụp ảnh thật độ phân giải đầy đủ và ảnh vào Photoshop. Cài đặt một lần:
+1. Tắt EOS Utility. Cắm USB, bật máy ở chế độ chụp, ảnh JPEG.
+2. Mở digiCamControl › *File › Settings › Webserver*: tích **Use web server** (cổng 5513) và **Allow webserver actions**, mở lại digiCamControl.
+3. Trong panel bấm ⟳: thấy “● đã kết nối” là xong. Địa chỉ khác `http://localhost:5513` thì sửa trong ⚙ Cài đặt.
+
 **Máy ảnh Canon (EOS Utility)**: cắm USB, bật máy ở chế độ chụp, ảnh JPEG. Mở EOS Utility › *Camera settings/Remote shooting*, xem thư mục lưu ở *Preferences › Destination Folder*. Trong panel bấm **Chọn…** đúng thư mục đó (mặc định là **Pictures**, có nút riêng) rồi **▶ Bắt đầu nhận ảnh**. Panel nhận cả ảnh trong thư mục con theo ngày mà EOS Utility tạo.
 
 **Logo**: panel lấy logo ID Photo Booth (admin tải lên trong web app) để hiện ở đầu panel, cửa sổ chụp và làm biểu tượng panel (biểu tượng đổi từ lần mở Photoshop sau).
@@ -78,6 +83,12 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
   - **👁 Giữ để xem ảnh trước khi làm đẹp**.
 - Nút **🩹 Chấm mụn**: panel tạo lớp điểm ảnh *Cham mun* (bản gộp của ảnh, chỉ trong vùng người) và chọn Spot Healing Brush trên lớp đó; chỉnh cỡ cọ bằng [ ] rồi bấm lên từng nốt mụn.
 - Tích *Tạo sẵn lớp làm đẹp da khi cắt* (trong *Action theo màu nền*) để lớp có sẵn ngay sau khi cắt.
+
+## Tự cập nhật
+
+Panel tự kiểm tra bản mới trên [GitHub Releases](https://github.com/nhanbyboy3309-netizen/Memorial_portrait/releases) khi mở (tắt được trong ⚙ Cài đặt › Cập nhật). Có bản mới thì đầu panel hiện **⬇ Cập nhật**: panel tải tệp `id-booth-cep-vX.Y.Z.zip`, chép đè vào thư mục extension, nạp lại và báo đã cập nhật. Không ghi được (vd. cài trong Program Files) thì tải zip ở trang Releases và chạy lại `install-windows.bat`. Thay đổi cửa sổ chụp lớn hoặc manifest cần tắt và mở lại Photoshop.
+
+Phát hành bản mới: tăng `ExtensionBundleVersion` trong `CSXS/manifest.xml`, nén thư mục `photoshop-cep` thành `id-booth-cep-vX.Y.Z.zip`, tạo Release có thẻ `vX.Y.Z` và đính kèm tệp zip.
 
 ## Cài trên Windows
 

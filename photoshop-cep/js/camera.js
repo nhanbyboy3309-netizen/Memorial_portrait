@@ -18,7 +18,8 @@ const EV = {
 };
 
 const $ = (id) => document.getElementById(id);
-let cfg = { deviceId: '', mirror: true, timer: false, ratio: 2 / 3, label: '', tmpDir: '' };
+let cfg = { source: 'webcam', dccUrl: '', deviceId: '', mirror: true, timer: false, ratio: 2 / 3, label: '', tmpDir: '' };
+let dccLive = false; // máy ảnh qua digiCamControl: live view là ảnh JPEG lấy liên tục
 let stream = null;
 let done = false;
 let shooting = false;
@@ -64,6 +65,35 @@ async function listCams() {
 function stopCam() {
   if (stream) stream.getTracks().forEach((t) => t.stop());
   stream = null;
+  dccLive = false;
+}
+
+async function startDcc() {
+  $('bcVideo').classList.add('hidden');
+  $('bcImg').classList.remove('hidden');
+  $('bcDevice').classList.add('hidden');
+  try {
+    const r = await IDBDcc.status(cfg.dccUrl);
+    if (!r.cameras.length) throw new Error('digiCamControl chưa nhận máy ảnh.');
+    $('bcDevice').innerHTML = '';
+  } catch (e) {
+    status((e && e.message) || String(e));
+    return;
+  }
+  dccLive = true;
+  $('bcShoot').disabled = false;
+  status('Căn mặt vào khung (mặt trong hình bầu dục) rồi bấm Chụp hoặc phím Space.');
+  const img = $('bcImg');
+  let fails = 0;
+  while (dccLive && !done) {
+    const ok = await new Promise((res) => {
+      img.onload = () => res(true);
+      img.onerror = () => res(false);
+      img.src = IDBDcc.liveUrl(cfg.dccUrl);
+    });
+    if (ok) { fails = 0; layout(); await new Promise((r) => setTimeout(r, 50)); }
+    else { fails++; status('Đang chờ live view từ máy ảnh…'); await new Promise((r) => setTimeout(r, Math.min(3000, 400 * fails))); }
+  }
 }
 
 async function startCam() {
@@ -93,7 +123,10 @@ async function startCam() {
 // Khung đúng tỉ lệ khổ ảnh lớn nhất, đè lên hình; hộp hình vừa khít vùng giữa cửa sổ.
 function layout() {
   const v = $('bcVideo');
-  const vw = v.videoWidth || 16, vh = v.videoHeight || 9;
+  const im = $('bcImg');
+  const dcc = cfg.source === 'dcc';
+  const vw = (dcc ? im.naturalWidth : v.videoWidth) || (dcc ? 3 : 16);
+  const vh = (dcc ? im.naturalHeight : v.videoHeight) || (dcc ? 2 : 9);
   const box = $('bcBox');
   const stage = $('bcStage');
   const sw = stage.clientWidth - 24, sh = stage.clientHeight;
@@ -106,6 +139,7 @@ function layout() {
   $('bcFrame').style.width = (fw * 100) + '%';
   $('bcFrame').style.height = (fh * 100) + '%';
   v.style.transform = cfg.mirror ? 'scaleX(-1)' : '';
+  im.style.transform = cfg.mirror ? 'scaleX(-1)' : '';
 }
 
 function tmpDir() {
@@ -116,6 +150,7 @@ function tmpDir() {
 
 async function shoot() {
   const v = $('bcVideo');
+  if (cfg.source === 'dcc') return shootDcc();
   if (!stream || !v.videoWidth || shooting || done) return;
   shooting = true;
   $('bcShoot').disabled = true;
@@ -150,9 +185,45 @@ async function shoot() {
   }
 }
 
+async function countdown() {
+  if (!cfg.timer) return;
+  const c = $('bcCount');
+  c.classList.remove('hidden');
+  for (let n = 3; n > 0; n--) {
+    c.textContent = n;
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+  c.classList.add('hidden');
+}
+
+// Máy ảnh qua digiCamControl: chụp ảnh thật (độ phân giải đầy đủ), không phải khung live view.
+async function shootDcc() {
+  if (!dccLive || shooting || done) return;
+  shooting = true;
+  $('bcShoot').disabled = true;
+  try {
+    await countdown();
+    dccLive = false; // dừng live view trong lúc máy chụp
+    status('Đang chụp…');
+    $('bcFlash').classList.remove('hidden');
+    const file = await IDBDcc.capture(cfg.dccUrl, path.join(tmpDir(), 'dcc'));
+    done = true;
+    dispatch(EV.captured, { path: file, source: 'dcc', mirror: cfg.mirror, timer: cfg.timer });
+    setTimeout(closeSelf, 150);
+  } catch (e) {
+    $('bcFlash').classList.add('hidden');
+    status((e && e.message) || String(e));
+    $('bcShoot').disabled = false;
+    shooting = false;
+    startDcc();
+    return;
+  }
+  shooting = false;
+}
+
 function closeSelf() {
   stopCam();
-  if (!done) { done = true; dispatch(EV.closed, { deviceId: cfg.deviceId, mirror: cfg.mirror, timer: cfg.timer }); }
+  if (!done) { done = true; dispatch(EV.closed, { source: cfg.source, deviceId: cfg.deviceId, mirror: cfg.mirror, timer: cfg.timer }); }
   if (window.__adobe_cep__ && window.__adobe_cep__.closeExtension) window.__adobe_cep__.closeExtension();
   else window.close();
 }
@@ -166,10 +237,13 @@ function applyConfig(c) {
   layout();
 }
 
+let started = false;
 listen(EV.config, async (c) => {
-  const first = !stream;
   applyConfig(c);
-  if (first) { await listCams().catch(() => {}); await startCam(); }
+  if (started) return;
+  started = true;
+  if (cfg.source === 'dcc') startDcc();
+  else { await listCams().catch(() => {}); await startCam(); }
 });
 listen(EV.close, closeSelf);
 
@@ -186,9 +260,9 @@ document.addEventListener('keydown', (e) => {
 });
 window.addEventListener('beforeunload', () => {
   stopCam();
-  if (!done) { done = true; dispatch(EV.closed, { deviceId: cfg.deviceId, mirror: cfg.mirror, timer: cfg.timer }); }
+  if (!done) { done = true; dispatch(EV.closed, { source: cfg.source, deviceId: cfg.deviceId, mirror: cfg.mirror, timer: cfg.timer }); }
 });
 
 // Báo panel là cửa sổ đã sẵn sàng để nhận cấu hình (nếu không có panel: tự bật camera).
 dispatch(EV.ready, {});
-setTimeout(() => { if (!stream && !done) { listCams().then(startCam).catch(() => startCam()); } }, 1500);
+setTimeout(() => { if (!started && !done) { started = true; listCams().then(startCam).catch(() => startCam()); } }, 1500);

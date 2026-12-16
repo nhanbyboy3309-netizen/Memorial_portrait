@@ -10,6 +10,11 @@
     <span class="brand"><img id="brandLogo" class="brand-logo hidden" alt="ID Photo Booth"><span id="brandText">ID Booth</span></span>
     <span id="cloudBadge" class="badge" title="Kết nối ID Photo Booth">● offline</span>
   </header>
+  <div id="updateBar" class="update-bar hidden">
+    <span id="updateText" class="grow"></span>
+    <button id="updateNow" class="primary">⬇ Cập nhật</button>
+    <button id="updateLater">Để sau</button>
+  </div>
 
   <!-- 1. ĐƠN ẢNH -->
   <section>
@@ -29,7 +34,45 @@
     </div>
 
     <div id="tab-camera" class="tabpane">
-      <p class="hint">Chụp bằng EOS Utility (Remote Shooting) hoặc digiCamControl, lưu vào thư mục dưới đây (kể cả thư mục con theo ngày). Ảnh mới tự mở trong Photoshop.</p>
+      <div class="seg small-seg" id="camModeSeg">
+        <button data-mode="dcc">Điều khiển trực tiếp (digiCamControl)</button>
+        <button data-mode="folder">Thư mục (EOS Utility)</button>
+      </div>
+
+      <div id="camMode-dcc">
+        <div class="row dcc-status">
+          <span id="dccState" class="badge">● chưa kết nối</span>
+          <span id="dccCams" class="hint grow"></span>
+          <button id="dccCheck" title="Kiểm tra kết nối digiCamControl">⟳</button>
+        </div>
+        <details class="cam-help" id="dccHelp">
+          <summary>Cách kết nối máy ảnh (digiCamControl)</summary>
+          <ol class="hint">
+            <li>Tắt EOS Utility (mỗi lúc chỉ một phần mềm giữ máy ảnh). Cắm USB, bật máy ở chế độ chụp, ảnh <b>JPEG</b>.</li>
+            <li>Cài và mở <b>digiCamControl</b> (miễn phí, digicamcontrol.com): máy ảnh hiện trong danh sách.</li>
+            <li>digiCamControl › <b>File › Settings › Webserver</b>: tích <b>Use web server</b> (cổng 5513) và <b>Allow webserver actions</b>, rồi mở lại digiCamControl.</li>
+            <li>Bấm ⟳ ở trên: thấy “● đã kết nối” là xong. Để digiCamControl chạy nền (thu nhỏ).</li>
+          </ol>
+        </details>
+        <div id="dccBox" class="cam-box">
+          <img id="dccLive" alt="">
+          <div id="dccFrame" class="cam-frame"><div class="cam-oval"></div></div>
+          <div id="dccCount" class="cam-count hidden"></div>
+          <div id="dccMsg" class="cam-msg">Live view chưa chạy</div>
+        </div>
+        <div class="row">
+          <label class="check inline-check"><input id="dccMirror" type="checkbox"> Lật gương</label>
+          <label class="check inline-check"><input id="dccTimer" type="checkbox"> Đếm 3s</label>
+          <label class="check inline-check"><input id="dccLiveOn" type="checkbox" checked> Live view</label>
+        </div>
+        <div class="row">
+          <button id="dccShoot" class="primary grow">📸 Chụp</button>
+          <button id="dccBig" class="grow" title="Mở cửa sổ chụp lớn riêng; chụp xong tự thu gọn">🔍 Khung chụp lớn</button>
+        </div>
+      </div>
+
+      <div id="camMode-folder" class="hidden">
+      <p class="hint">Chụp bằng EOS Utility (Remote Shooting), lưu vào thư mục dưới đây (kể cả thư mục con theo ngày). Ảnh mới tự mở trong Photoshop.</p>
       <details class="cam-help">
         <summary>Cách nối máy ảnh Canon (EOS Utility)</summary>
         <ol class="hint">
@@ -47,7 +90,7 @@
       </div>
       <div class="row">
         <button id="toggleWatch" class="primary grow">Bắt đầu nhận ảnh</button>
-        <button id="captureBtn" title="Gửi lệnh chụp tới digiCamControl (cài URL trong ⚙)">📷</button>
+      </div>
       </div>
     </div>
 
@@ -69,13 +112,15 @@
         <button id="camShoot" class="primary grow" disabled>📸 Chụp</button>
         <button id="camBig" class="grow" title="Mở cửa sổ chụp lớn riêng; chụp xong tự thu gọn">🔍 Khung chụp lớn</button>
       </div>
-      <label class="check"><input id="bigCamAuto" type="checkbox"> Chọn xong đơn ảnh: tự mở khung chụp lớn</label>
-      <p id="camBigNote" class="hint hidden">Đang chụp ở khung lớn. Chụp xong khung tự thu gọn.</p>
+      
     </div>
 
     <div id="tab-file" class="tabpane hidden">
       <button id="openManual" class="wide">Chọn ảnh trên máy…</button>
     </div>
+
+    <label class="check"><input id="bigCamAuto" type="checkbox"> Chọn xong đơn ảnh: tự mở khung chụp lớn (webcam / digiCamControl)</label>
+    <p id="camBigNote" class="hint hidden">Đang chụp ở khung lớn. Chụp xong khung tự thu gọn.</p>
   </section>
 
   <!-- 3. CHỈNH ẢNH -->
@@ -168,6 +213,12 @@
       <div class="row">
         <button id="testConn" class="grow">Kiểm tra &amp; đồng bộ cấu hình</button>
       </div>
+      <div class="card-title">⬆ Cập nhật</div>
+      <div class="row">
+        <span id="appVersion" class="hint grow"></span>
+        <button id="checkUpdate">Kiểm tra bản mới</button>
+      </div>
+      <label class="check"><input id="autoUpdateCheck" type="checkbox"> Tự kiểm tra bản mới khi mở panel</label>
       <div class="card-title">🔒 Thông số tự động (admin)</div>
       <div id="adminLock" class="row">
         <input id="adminPass" type="password" class="grow" placeholder="Mật khẩu admin (như trên web app)">
@@ -187,8 +238,8 @@
         <span id="outPath" class="path">Chưa chọn</span>
         <button id="pickOut">Chọn…</button>
       </div>
-      <label>URL lệnh chụp digiCamControl (tuỳ chọn)</label>
-      <input id="captureUrl" type="text" placeholder="http://localhost:5513/?CMD=Capture">
+      <label>Địa chỉ digiCamControl</label>
+      <input id="dccUrl" type="text" placeholder="http://localhost:5513">
       <button id="saveSettings" class="primary wide">Lưu cài đặt</button>
     </div>
   </section>
@@ -216,6 +267,8 @@
     </div>
   </div>
 
+  <script src="js/dcc.js"></script>
+  <script src="js/update.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>
