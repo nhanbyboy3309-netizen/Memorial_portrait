@@ -1,0 +1,50 @@
+MEMORIAL AI - EXTENSION PHOTOSHOP (CEP)  v__VERSION__
+=====================================================
+
+Panel trong Photoshop dùng AI phục hồi ảnh cũ / chỉnh chủ thể trên LAYER ĐANG CHỌN,
+trả về layer mới nền trong suốt, và đẩy ảnh hoàn chỉnh lên Memorial.
+Hỗ trợ Photoshop CC 2019 trở lên (đã nhắm tới Photoshop 2022).
+
+CÁCH 1 - CÀI NHANH (khuyên dùng)
+--------------------------------
+1. Giải nén file .zip này (chuột phải › Extract All...).
+2. Tắt Photoshop.
+3. Windows : nhấp đúp  CAI-DAT-Windows.bat
+   macOS   : nhấp đúp  CAI-DAT-macOS.command
+             (nếu macOS chặn: chuột phải › Open › Open)
+4. Mở Photoshop › menu Window › Extensions (Legacy) › Memorial AI
+
+Gỡ bỏ: nhấp đúp GO-CAI-DAT-Windows.bat / GO-CAI-DAT-macOS.command.
+
+CÁCH 2 - FILE .ZXP (Anastasiy's Extension Manager / ZXPInstaller)
+-----------------------------------------------------------------
+Trên Windows, nhấp đúp TAO-FILE-ZXP-Windows.bat: script tải công cụ ký
+ZXPSignCmd chính thức của Adobe, tạo chứng chỉ tự ký và xuất MemorialAI.zxp.
+Mở MemorialAI.zxp bằng Anastasiy's Extension Manager (install.anastasiy.com)
+hoặc ZXPInstaller (zxpinstaller.com) để cài.
+
+CÁCH 3 - THỦ CÔNG
+-----------------
+1. Chép thư mục  com.memorialportrait.airestore  vào:
+   Windows: %APPDATA%\Adobe\CEP\extensions\
+   macOS  : ~/Library/Application Support/Adobe/CEP/extensions/
+2. Bật chạy extension chưa ký (Photoshop 2022 dùng CSXS.11):
+   Windows: Registry HKEY_CURRENT_USER\Software\Adobe\CSXS.11
+            thêm String  PlayerDebugMode = 1
+   macOS  : Terminal: defaults write com.adobe.CSXS.11 PlayerDebugMode 1
+3. Khởi động lại Photoshop.
+
+LẦN ĐẦU SỬ DỤNG
+---------------
+- Ô "Máy chủ Memorial": nhập địa chỉ máy chủ Memorial (nơi chạy ứng dụng, có
+  GEMINI_API_KEY), ví dụ https://memorial.example.com hoặc http://192.168.1.10:3000
+- "Mã truy cập": chỉ cần nếu máy chủ đặt PS_EXTENSION_TOKEN.
+- Bấm "Lưu & kiểm tra kết nối".
+- Mở ảnh › "+ Tạo phiên" › chọn 1 layer › chọn tuỳ chọn AI › "Chạy AI"
+  › chỉnh tiếp › "Hoàn thành & đẩy ảnh lên Memorial".
+
+KHÔNG THẤY PANEL?
+-----------------
+- Đã tắt hẳn Photoshop rồi mở lại chưa?
+- Menu nằm ở Window › Extensions (Legacy) (Photoshop 2022+), không phải Plugins.
+- Chạy lại CAI-DAT-... (bước bật PlayerDebugMode là bắt buộc với cách 1 và 3).

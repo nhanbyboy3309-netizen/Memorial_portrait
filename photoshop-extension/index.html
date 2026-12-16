@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="header">
+    <img id="appLogo" class="app-logo" src="icons/logo.png" alt="" />
+    <div class="brand">
+      <div class="title">MEMORIAL AI</div>
+      <div class="subtitle">Phục hồi · Chỉnh chủ thể · Tách nền <span id="appVersion" class="version"></span></div>
+    </div>
+    <div id="connDot" class="dot" title="Chưa kết nối"></div>
+  </div>
+
+  <!-- CẬP NHẬT TỰ ĐỘNG -->
+  <div id="updateBox" class="update hidden">
+    <div id="updateTitle" class="update-title"></div>
+    <div id="updateNotes" class="hint"></div>
+    <button id="installUpdate" class="btn primary">⬇ Cập nhật ngay</button>
+    <button id="reloadPanel" class="btn secondary hidden">↻ Tải lại panel</button>
+  </div>
+
+  <!-- CÀI ĐẶT KẾT NỐI (quản trị) — chỉ mở từ menu ≡ của panel -->
+  <div id="adminBox" class="section hidden">
+    <div class="section-head">⚙️ Cài đặt kết nối (quản trị)</div>
+    <p class="hint">Extension đã có cấu hình cài sẵn. Chỉ đổi khi máy chủ Memorial chuyển địa chỉ.</p>
+    <label class="lbl">Địa chỉ máy chủ Memorial</label>
+    <input id="serverUrl" type="text" />
+    <label class="lbl">Mã truy cập</label>
+    <input id="accessToken" type="text" />
+    <label class="lbl">Google Apps Script URL</label>
+    <input id="scriptUrl" type="text" />
+    <button id="saveSettings" class="btn secondary">Lưu & kiểm tra kết nối</button>
+    <div class="row gap">
+      <button id="resetSettings" class="btn link">Dùng cấu hình cài sẵn</button>
+      <button id="closeSettings" class="btn link">Đóng</button>
+    </div>
+  </div>
+
+  <!-- PHIÊN -->
+  <div class="section">
+    <div id="noSession">
+      <p class="hint">Mở ảnh trong Photoshop, rồi tạo phiên để bắt đầu.</p>
+      <button id="createSession" class="btn primary">＋ Tạo phiên</button>
+    </div>
+    <div id="sessionBox" class="hidden">
+      <div class="row between">
+        <div>
+          <div class="sess-id">Phiên <span id="sessId"></span></div>
+          <div class="hint" id="sessDoc"></div>
+        </div>
+        <button id="cancelSession" class="btn link">Huỷ phiên</button>
+      </div>
+      <div class="layer-box" id="layerBox">Layer đang chọn: —</div>
+      <label class="check"><input type="checkbox" id="hideSource" checked /> Ẩn layer gốc sau khi xử lý</label>
+    </div>
+  </div>
+
+  <!-- TUỲ CHỌN AI -->
+  <div id="aiSection" class="section hidden">
+    <div class="tabs">
+      <button class="tab active" data-tab="restore">Phục hồi</button>
+      <button class="tab" data-tab="subject">Chủ thể</button>
+      <button class="tab" data-tab="beauty">Làm đẹp</button>
+      <button class="tab" data-tab="background">Nền</button>
+    </div>
+
+    <div class="tab-body" id="tab-restore">
+      <div class="demo-box row gap">
+        <div class="col">
+          <label class="lbl demo">Giới tính</label>
+          <div class="seg" id="genderSeg">
+            <button type="button" data-value="male">Nam</button>
+            <button type="button" data-value="female">Nữ</button>
+          </div>
+          <input type="hidden" id="gender" value="" />
+        </div>
+        <div class="col">
+          <label class="lbl demo">Độ tuổi</label>
+          <select id="age">
+            <option value="">Chọn...</option>
+            <option value="baby">Trẻ nhỏ</option>
+            <option value="young">Thanh niên</option>
+            <option value="middle">Trung niên</option>
+            <option value="old">Người già</option>
+          </select>
+        </div>
+      </div>
+      <div id="restoreMain" class="card"></div>
+      <div class="row gap">
+        <div id="restoreColor" class="card col"></div>
+        <div id="restoreSharpen" class="card col"></div>
+      </div>
+      <div class="card">
+        <label class="lbl">🤖 Mô tả tùy chỉnh (AI Prompts)</label>
+        <textarea id="subjectPrompt" placeholder="VD: Làm tóc gọn gàng hơn, chỉnh cà vạt thẳng..."></textarea>
+      </div>
+      <div class="row gap">
+        <button type="button" id="restoreAuto" class="btn primary">Tự động (Full)</button>
+        <button type="button" id="restoreReset" class="btn secondary reset">Reset</button>
+      </div>
+    </div>
+
+    <div class="tab-body hidden" id="tab-subject">
+      <label class="check"><input type="checkbox" id="isolateMainSubject" checked /> Chỉ giữ người chính (bỏ người/vật khác)</label>
+      <label class="lbl">Chỉnh chủ thể bằng AI</label>
+      <label class="check"><input type="checkbox" class="tweak" value="hair_tidy" checked /> Tóc gọn gàng</label>
+      <label class="check"><input type="checkbox" class="tweak" value="clothes_neat" checked /> Áo phẳng, sạch</label>
+      <label class="check"><input type="checkbox" class="tweak" value="even_light" /> Ánh sáng đều</label>
+      <label class="check"><input type="checkbox" class="tweak" value="posture_upright" /> Vai cân, cổ áo ngay</label>
+      <label class="lbl">Trang phục</label>
+      <select id="clothing"><option value="">Giữ nguyên trang phục</option></select>
+    </div>
+
+    <div class="tab-body hidden" id="tab-beauty">
+      <div id="beautySliders"></div>
+      <div class="row gap">
+        <div class="col">
+          <label class="lbl">Màu môi</label>
+          <select id="lipstickColor"><option value="none">Không</option></select>
+        </div>
+        <div class="col">
+          <label class="lbl">Má hồng</label>
+          <select id="blushColor"><option value="none">Không</option></select>
+        </div>
+      </div>
+      <div id="colorSliders"></div>
+      <label class="lbl">Màu tóc</label>
+      <select id="hairColor"><option value="original">Màu gốc</option></select>
+    </div>
+
+    <div class="tab-body hidden" id="tab-background">
+      <label class="lbl">Nền khi chạy AI</label>
+      <select id="background">
+        <option value="original">Giữ nền gốc (chỉ phục hồi)</option>
+        <option value="white">Nền trắng</option>
+        <option value="blue">Nền xanh</option>
+        <option value="gray">Nền xám</option>
+        <option value="custom">Màu tuỳ chỉnh…</option>
+      </select>
+      <div id="customColorRow" class="hidden">
+        <label class="lbl">Mã màu (#RRGGBB)</label>
+        <input id="customBackgroundColor" type="text" value="#2792FF" />
+      </div>
+      <p class="hint">Cần nền trong suốt? Dùng mục <b>✂ Tách nền trong suốt</b> bên dưới.</p>
+    </div>
+
+    <button id="runAi" class="btn primary">✨ Chạy AI trên layer đang chọn</button>
+    <div id="runs"></div>
+  </div>
+
+  <!-- HOÀN THÀNH -->
+  <!-- TÁCH NỀN TRONG SUỐT — riêng, không nằm trong "Chạy AI" -->
+  <div id="cutoutSection" class="section hidden">
+    <div class="section-head">✂ Tách nền trong suốt</div>
+    <p class="hint">Tạo layer mới nền trong suốt từ layer đang chọn, đặt ngay trên layer gốc.</p>
+    <div class="row gap">
+      <button id="cutoutAction" class="btn secondary col">Tách nền bằng Action</button>
+      <button id="cutoutAi" class="btn primary col">Tách nền bằng AI</button>
+    </div>
+    <details class="more">
+      <summary>Tuỳ chỉnh tách nền</summary>
+      <label class="lbl">Action (để trống = Remove Background của Photoshop)</label>
+      <div class="row gap">
+        <input id="actionSet" class="col" type="text" placeholder="Bộ Action (Set)" />
+        <input id="actionName" class="col" type="text" placeholder="Tên Action" />
+      </div>
+      <label class="check"><input type="checkbox" id="keepMask" /> Giữ layer mask để sửa viền (Remove Background)</label>
+      <label class="lbl">Màu phông tạm để AI tách nền</label>
+      <select id="keyColor">
+        <option value="auto">Tự động (tránh màu có trong ảnh)</option>
+        <option value="green">Xanh lá</option>
+        <option value="magenta">Hồng tím</option>
+        <option value="blue">Xanh dương</option>
+      </select>
+      <p class="hint">Áo/đồ vật trùng màu phông thì chọn màu khác.</p>
+      <div id="matteSliders"></div>
+    </details>
+  </div>
+
+  <div id="finishSection" class="section hidden">
+    <div class="row gap">
+      <div class="col">
+        <label class="lbl">Khổ ảnh Memorial</label>
+        <select id="photoSize">
+          <option value="20x30">20x30 (ảnh thờ)</option>
+          <option value="3x4">3x4</option>
+          <option value="4x6">4x6</option>
+          <option value="5x5">5x5</option>
+        </select>
+      </div>
+      <div class="col">
+        <label class="lbl">Định dạng</label>
+        <select id="exportFormat">
+          <option value="jpg">JPG (nhẹ)</option>
+          <option value="png">PNG</option>
+        </select>
+      </div>
+    </div>
+    <label class="check"><input type="checkbox" id="saveLocal" checked /> Lưu vào máy: ảnh + file PSD giữ nguyên layer</label>
+    <p class="hint">Ảnh xuất đúng khung và độ phân giải của tài liệu (giữ nguyên layout). Lưu cạnh file PSD gốc, thư mục <b>Memorial</b> (tài liệu chưa lưu: Pictures › Memorial AI).</p>
+    <label class="check"><input type="checkbox" id="openPrint" checked /> Ghép vào trang in A4 của Memorial (logo + mã QR) và mở trong Photoshop</label>
+    <button id="finish" class="btn finish">✔ Hoàn thành & đẩy ảnh lên Memorial</button>
+    <div id="resultBox" class="result hidden">
+      <div class="qr-row">
+        <div>
+          <div class="qr-title">Mã QR ảnh</div>
+          <div>ID: <b id="resultId"></b></div>
+        </div>
+        <img id="resultQr" class="qr hidden" alt="QR" />
+      </div>
+      <div class="hint" id="resultNote"></div>
+      <img id="sheetPreview" class="sheet-preview hidden" alt="Trang in A4" />
+      <button id="openPrintAgain" class="btn primary hidden">🖨 Mở trang in A4 trong Photoshop</button>
+      <button id="openResult" class="btn secondary">Mở ảnh trên Memorial</button>
+      <button id="openFolder" class="btn secondary hidden">Mở thư mục ảnh đã lưu</button>
+    </div>
+  </div>
+
+  <div id="status" class="status"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/defaults.js"></script>
+  <script src="js/chromakey.js"></script>
+  <script src="js/printsheet.js"></script>
+  <script src="js/updater.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

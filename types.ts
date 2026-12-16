@@ -89,6 +89,8 @@ export interface PhotoSettings {
   info: InfoSettings; 
   printQuantity: number;
   phoneNumber?: string; 
+  // Set to 'photoshop' for photos pushed by the Photoshop extension.
+  origin?: 'photoshop';
 }
 
 export interface SavedPhoto {
@@ -96,6 +98,42 @@ export interface SavedPhoto {
   dataUrl: string;
   timestamp: number;
   settings: PhotoSettings;
+}
+
+// ===== Photoshop extension (photoshop-extension/ ↔ server/photoshopRoutes.ts) =====
+// The AI runs on the layer selected in Photoshop; with background 'transparent' the subject
+// comes back cut out (alpha) as a new layer, so the user can keep editing in Photoshop.
+export type SubjectTweak = 'hair_tidy' | 'clothes_neat' | 'even_light' | 'posture_upright';
+export type PsBackgroundMode = 'transparent' | 'original' | 'white' | 'blue' | 'gray' | 'custom';
+
+export interface PsAiOptions {
+  // Phục hồi
+  restorationIntensity: number; // 0..100
+  colorizeIntensity: number;    // 0..100, only applied to monochrome sources
+  sharpenIntensity: number;     // 0..100
+  faceDetailIntensity: number;  // 0..100, recover facial detail from blur (no reshaping)
+  repairDamage: boolean;        // scratches, tears, stains, folds, missing corners
+  gender?: 'male' | 'female';
+  age?: 'baby' | 'child' | 'young' | 'middle' | 'old';
+  // Chủ thể
+  isolateMainSubject: boolean;  // keep only the main person; other people/objects become background
+  subjectTweaks: SubjectTweak[];
+  clothingPrompt?: string;
+  subjectPrompt?: string;       // free-text instructions
+  // Làm đẹp (same controls as the Memorial editor)
+  smoothSkin: number;           // 0..100
+  blemishIntensity: number;     // 0..100
+  lipstickColor: string;        // id from AppConfig.lipstickOptions, 'none' = off
+  lipstickIntensity: number;    // 0..100
+  blushColor: string;           // id from AppConfig.blushOptions, 'none' = off
+  blushIntensity: number;       // 0..100
+  eyebrowIntensity: number;     // 0..100
+  eyelashIntensity: number;     // 0..100
+  contourIntensity: number;     // 0..100
+  hairColor?: string;           // id from AppConfig.hairColorOptions, 'original' = keep
+  // Nền
+  background: PsBackgroundMode;
+  customBackgroundColor?: string; // #RRGGBB when background = 'custom'
 }
 
 export interface ClothingItem {

@@ -5,6 +5,7 @@ import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import { BackgroundType, BeautySettings } from "./types";
+import { registerPhotoshopRoutes } from "./server/photoshopRoutes";
 
 const clamp = (v: number, max = 30) => Math.min(Math.max(v, 0), max);
 
@@ -251,6 +252,57 @@ async function startServer() {
     });
   };
 
+  // Runs one image-generation call, falling back to gemini-2.5-flash-image when the
+  // requested model is unavailable to this key (403/404), and returns the first image.
+  // `imageConfig` (aspect ratio / size) is optional; the fallback model only gets the aspect ratio.
+  const generateImage = async (
+    ai: GoogleGenAI,
+    model: string,
+    parts: any[],
+    imageConfig?: { aspectRatio?: string; imageSize?: string }
+  ): Promise<string> => {
+    const run = (m: string, ic?: typeof imageConfig) => ai.models.generateContent({
+      model: m,
+      contents: [{ role: "user", parts }],
+      ...(ic ? { config: { imageConfig: ic } } : {})
+    });
+    let response;
+    try {
+      response = await run(model, imageConfig);
+    } catch (firstErr: any) {
+      const msg = JSON.stringify(firstErr);
+      if ((msg.includes("403") || msg.includes("404")) && model !== "gemini-2.5-flash-image") {
+        console.warn(`Model ${model} unavailable, falling back to gemini-2.5-flash-image`);
+        response = await run("gemini-2.5-flash-image", imageConfig?.aspectRatio ? { aspectRatio: imageConfig.aspectRatio } : undefined);
+      } else {
+        throw firstErr;
+      }
+    }
+    for (const part of response.candidates?.[0]?.content?.parts || []) {
+      if (part.inlineData?.data) {
+        return `data:${part.inlineData.mimeType || "image/png"};base64,${part.inlineData.data}`;
+      }
+    }
+    throw new Error("AI không trả về ảnh");
+  };
+
+  const sendAiError = (res: express.Response, error: any) => {
+    console.error("Processing Error:", error);
+    const msg = JSON.stringify(error);
+    let status = 500;
+    if (msg.includes("429")) status = 429;
+    else if (msg.includes("404")) status = 404;
+    else if (msg.includes("403")) status = 403;
+    res.status(status).json({ error: error.message || "PROCESSING_ERROR" });
+  };
+
+  const AGE_LABELS: Record<string, string> = {
+    baby: 'infant/young child', child: 'child', young: 'young adult',
+    middle: 'middle-aged adult', old: 'elderly'
+  };
+
+  const IDENTITY_LOCK = `IDENTITY LOCK — hard rule, always: face shape, bone structure, proportions, and the exact position/size/shape of eyes, nose, mouth, eyebrows, and ears must stay identical to the original. No reshaping, resizing, or repositioning of any facial feature. Never add or remove moles, freckles, scars, or birthmarks. Never invent skin texture, wrinkles, or interpret film grain/scan noise/damage as facial features. Always compare against the original image; do not re-detect or reinterpret geometry.`;
+
   app.post("/api/gemini/process", async (req, res) => {
     try {
       const {
@@ -299,10 +351,6 @@ async function startServer() {
       // the literal text "undefined" into the prompt for every photo that never touched hair color.
       const hair = (beauty.hairColor && beauty.hairColor !== 'original') ? `${beauty.hairColor} (Volume/Intensity: ${beauty.hairVolume}%)` : 'Original';
 
-      const AGE_LABELS: Record<string, string> = {
-        baby: 'infant/young child', child: 'child', young: 'young adult',
-        middle: 'middle-aged adult', old: 'elderly'
-      };
       const demographicHint = (beauty.restorationGender || beauty.restorationAge)
         ? `Subject reference: ${beauty.restorationGender || 'unspecified gender'}, ${AGE_LABELS[beauty.restorationAge || ''] || 'unspecified age'}. Use this ONLY to keep any reconstructed hair/clothing/skin-tone period- and demographic-appropriate when repairing damaged or missing regions — never to alter visible facial features or true identity.`
         : '';
@@ -354,50 +402,27 @@ OUTPUT: PNG, high quality, base64, no text, no metadata, no explanation.`;
         ...(maskBase64 ? [{ inlineData: { mimeType: "image/png", data: maskBase64 } }] : [])
       ];
 
-      let response;
-      try {
-        response = await ai.models.generateContent({
-          model: targetModel,
-          contents: [{
-            role: "user",
-            parts: [...imageParts, { text: systemPrompt }]
-          }]
-        });
-      } catch (firstErr: any) {
-        const msg = JSON.stringify(firstErr);
-        if ((msg.includes("403") || msg.includes("404")) && targetModel !== "gemini-2.5-flash-image") {
-          console.warn(`Model ${targetModel} unavailable, falling back to gemini-2.5-flash-image`);
-          response = await ai.models.generateContent({
-            model: "gemini-2.5-flash-image",
-            contents: [{
-              role: "user",
-              parts: [...imageParts, { text: systemPrompt }]
-            }]
-          });
-        } else {
-          throw firstErr;
-        }
-      }
-
-      const candidates = response.candidates;
-      if (candidates && candidates.length > 0 && candidates[0].content && candidates[0].content.parts) {
-        for (const part of candidates[0].content.parts) {
-          if (part.inlineData?.data) {
-            return res.json({ image: `data:image/png;base64,${part.inlineData.data}` });
-          }
-        }
-      }
-
-      throw new Error("AI không trả về ảnh");
+      const image = await generateImage(ai, targetModel, [...imageParts, { text: systemPrompt }]);
+      return res.json({ image });
     } catch (error: any) {
-      console.error("Processing Error:", error);
-      const msg = JSON.stringify(error);
-      let status = 500;
-      if (msg.includes("429")) status = 429;
-      else if (msg.includes("404")) status = 404;
-      else if (msg.includes("403")) status = 403;
-      res.status(status).json({ error: error.message || "PROCESSING_ERROR" });
+      sendAiError(res, error);
     }
+  });
+
+  // Photoshop extension (photoshop-extension/): sessions, AI on the selected layer,
+  // and pushing the finished document to Memorial.
+  registerPhotoshopRoutes(app, {
+    getAI,
+    generateImage,
+    sendAiError,
+    identityLock: IDENTITY_LOCK,
+    ageLabels: AGE_LABELS,
+    savePhotoLocally: (photo) => {
+      const id = photo.id || generatePhotoId();
+      photoStore.set(id, { ...photo, id });
+      persistPhotoStorage();
+      return id;
+    },
   });
 
   // Vite middleware for development

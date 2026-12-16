@@ -1,0 +1,7 @@
+{
+  "version": "1.3.0",
+  "url": "https://raw.githubusercontent.com/nhanbyboy3309-netizen/Memorial_portrait/main/release/MemorialAI-Photoshop-v1.3.0.zip",
+  "sha256": "7f7752c8f5cafeadcb5850c7ddf5afac997620de814b32db43f70a966f8e06b8",
+  "size": 121824,
+  "notes": "- Tự động tìm bản cập nhật khi mở panel (và mỗi 6 giờ); bấm \"Cập nhật ngay\" để cài.\n- Menu ≡ › Kiểm tra cập nhật.\n- Sau khi Hoàn thành, panel đọc lại ảnh trên Memorial (Google Drive + máy chủ) để xác nhận đã lên."
+}

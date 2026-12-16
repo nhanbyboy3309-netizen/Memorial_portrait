@@ -1,0 +1,93 @@
+body {
+  margin: 0;
+  padding: 8px 10px 16px;
+  font-family: sans-serif;
+  font-size: 11px;
+  color: var(--uxp-host-text-color, #ddd);
+  background: var(--uxp-host-background-color, #323232);
+}
+.hidden { display: none !important; }
+.header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.title { font-size: 14px; font-weight: bold; letter-spacing: 1px; }
+.subtitle { font-size: 9px; opacity: 0.7; text-transform: uppercase; }
+.dot { width: 10px; height: 10px; border-radius: 5px; background: #888; }
+.dot.ok { background: #3fb950; }
+.dot.err { background: #e5534b; }
+
+.section { border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
+.section-head { font-weight: bold; cursor: pointer; display: flex; justify-content: space-between; }
+.lbl { display: block; font-size: 10px; font-weight: bold; opacity: 0.8; margin: 8px 0 3px; text-transform: uppercase; }
+.hint { font-size: 10px; opacity: 0.65; margin: 4px 0; }
+input[type="text"], select, textarea { width: 100%; box-sizing: border-box; }
+textarea { height: 56px; }
+
+.row { display: flex; align-items: center; }
+.row.between { justify-content: space-between; }
+.row.gap > .col { flex: 1; }
+.row.gap > .col + .col { margin-left: 8px; }
+.col { display: flex; flex-direction: column; }
+
+.btn { width: 100%; margin-top: 8px; padding: 7px 8px; border-radius: 4px; border: none; font-weight: bold; font-size: 11px; cursor: pointer; }
+.btn.primary { background: #2680eb; color: #fff; }
+.btn.finish { background: #2d9d78; color: #fff; }
+.btn.secondary { background: rgba(255, 255, 255, 0.1); color: inherit; border: 1px solid rgba(255, 255, 255, 0.2); }
+.btn.link { width: auto; background: none; color: #e5534b; margin-top: 0; padding: 2px 4px; }
+.btn:disabled { opacity: 0.45; }
+
+.sess-id { font-weight: bold; font-size: 12px; }
+.layer-box { margin-top: 6px; padding: 6px; border-radius: 4px; background: rgba(38, 128, 235, 0.15); }
+.layer-box.warn { background: rgba(229, 83, 75, 0.18); }
+
+.tabs { display: flex; margin-bottom: 6px; }
+.tab { flex: 1; padding: 5px 2px; font-size: 10px; border: none; background: rgba(255, 255, 255, 0.06); color: inherit; cursor: pointer; }
+.tab.active { background: #2680eb; color: #fff; font-weight: bold; }
+.tab-body { padding-top: 2px; }
+
+.slider { margin-top: 6px; }
+.slider-head { display: flex; justify-content: space-between; font-size: 10px; }
+.slider-head b { color: #6cb6ff; }
+.slider input { width: 100%; }
+.check { display: flex; align-items: center; margin-top: 6px; }
+.check input { margin-right: 6px; }
+
+.run { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 10px; }
+.result { margin-top: 8px; padding: 8px; border-radius: 4px; background: rgba(45, 157, 120, 0.2); }
+.status { min-height: 16px; font-size: 10px; opacity: 0.9; white-space: pre-wrap; }
+.status.error { color: #ff7b72; }
+
+/* Tab "Phục hồi" — giống tab "Cũ" của trình chỉnh sửa Memorial */
+.demo-box { background: rgba(255, 140, 50, 0.08); border: 1px solid rgba(255, 140, 50, 0.25); border-radius: 8px; padding: 6px 8px 8px; }
+.lbl.demo { color: #f0883e; }
+.seg { display: flex; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 5px; padding: 2px; }
+.seg button { flex: 1; background: none; border: none; color: #9aa4b2; font-weight: bold; font-size: 10px; padding: 4px 0; border-radius: 4px; cursor: pointer; }
+.seg button.active { background: #2680eb; color: #fff; }
+.card { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 4px 8px 8px; margin-top: 6px; }
+.card .slider { margin-top: 2px; }
+.slider-head b.badge { color: #fff; padding: 0 4px; border-radius: 3px; }
+.badge.blue { background: #2680eb; }
+.badge.purple { background: #8957e5; }
+.badge.teal { background: #138a7a; }
+.btn.reset { width: auto; padding: 7px 14px; }
+
+/* Kết quả: mã QR + trang in A4 (giống trang in Memorial) */
+.qr-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.qr-title { font-size: 10px; font-weight: bold; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.8; }
+.qr { width: 84px; height: 84px; background: #fff; padding: 3px; border-radius: 4px; }
+.sheet-preview { display: block; width: 100%; margin-top: 8px; background: #fff; border-radius: 3px; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
+#resultNote { white-space: pre-line; word-break: break-all; }
+
+/* Logo ứng dụng (logo Memorial trong Admin, hoặc logo mặc định của extension) */
+.app-logo { width: 34px; height: 34px; object-fit: contain; border-radius: 8px; margin-right: 8px; flex: none; }
+.app-logo.custom { background: #fff; padding: 2px; box-sizing: border-box; }
+.header .brand { flex: 1; min-width: 0; }
+
+/* Tách nền trong suốt */
+details.more { margin-top: 8px; }
+details.more summary { cursor: pointer; font-size: 10px; font-weight: bold; opacity: 0.8; outline: none; }
+#cutoutSection .row .btn { margin-top: 6px; }
+
+/* Cập nhật tự động */
+.version { opacity: 0.6; font-weight: normal; text-transform: none; }
+.update { background: rgba(38, 128, 235, 0.15); border: 1px solid rgba(38, 128, 235, 0.6); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+.update-title { font-weight: bold; font-size: 11px; }
+#updateNotes { white-space: pre-line; }
