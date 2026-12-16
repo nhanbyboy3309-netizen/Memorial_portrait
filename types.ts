@@ -89,6 +89,28 @@ export interface PhotoSettings {
   info: InfoSettings; 
   printQuantity: number;
   phoneNumber?: string; 
+  // Where the photo came from: the regular photo booth, or the AI restore studio
+  // (restored subject cut out onto a transparent background, then edited as usual).
+  origin?: 'booth' | 'restore';
+}
+
+// Options for the AI restore studio (RestoreStudio.tsx → /api/gemini/restore-subject).
+// The AI restores the photo, applies the subject edits, and puts the subject on a flat
+// chroma-key colour that the browser then turns into transparency (services/subjectMatte.ts).
+export type SubjectTweak = 'hair_tidy' | 'clothes_neat' | 'even_light' | 'posture_upright';
+
+export interface RestoreSubjectOptions {
+  restorationIntensity: number; // 0..100
+  colorizeIntensity: number;    // 0..100, only applied to monochrome sources
+  sharpenIntensity: number;     // 0..100
+  faceDetailIntensity: number;  // 0..100, recover facial detail from blur (no reshaping)
+  repairDamage: boolean;        // scratches, tears, stains, folds, missing corners
+  isolateMainSubject: boolean;  // keep only the main person; other people/objects become background
+  gender?: 'male' | 'female';
+  age?: 'baby' | 'child' | 'young' | 'middle' | 'old';
+  clothingPrompt?: string;
+  subjectTweaks: SubjectTweak[];
+  subjectPrompt?: string;       // free-text subject instructions
 }
 
 export interface SavedPhoto {

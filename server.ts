@@ -4,7 +4,7 @@ import cors from "cors";
 import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
-import { BackgroundType, BeautySettings } from "./types";
+import { BackgroundType, BeautySettings, RestoreSubjectOptions } from "./types";
 
 const clamp = (v: number, max = 30) => Math.min(Math.max(v, 0), max);
 
@@ -251,6 +251,53 @@ async function startServer() {
     });
   };
 
+  // Runs one image-generation call, falling back to gemini-2.5-flash-image when the
+  // requested model is unavailable to this key (403/404), and returns the first image.
+  const generateImage = async (
+    ai: GoogleGenAI,
+    model: string,
+    parts: any[]
+  ): Promise<string> => {
+    const run = (m: string) => ai.models.generateContent({ model: m, contents: [{ role: "user", parts }] });
+    let response;
+    try {
+      response = await run(model);
+    } catch (firstErr: any) {
+      const msg = JSON.stringify(firstErr);
+      if ((msg.includes("403") || msg.includes("404")) && model !== "gemini-2.5-flash-image") {
+        console.warn(`Model ${model} unavailable, falling back to gemini-2.5-flash-image`);
+        response = await run("gemini-2.5-flash-image");
+      } else {
+        throw firstErr;
+      }
+    }
+    for (const part of response.candidates?.[0]?.content?.parts || []) {
+      if (part.inlineData?.data) {
+        return `data:${part.inlineData.mimeType || "image/png"};base64,${part.inlineData.data}`;
+      }
+    }
+    throw new Error("AI không trả về ảnh");
+  };
+
+  const sendAiError = (res: express.Response, error: any) => {
+    console.error("Processing Error:", error);
+    const msg = JSON.stringify(error);
+    let status = 500;
+    if (msg.includes("429")) status = 429;
+    else if (msg.includes("404")) status = 404;
+    else if (msg.includes("403")) status = 403;
+    res.status(status).json({ error: error.message || "PROCESSING_ERROR" });
+  };
+
+  const stripDataUrl = (url: string) => url.replace(/^data:image\/[\w.+-]+;base64,/, "");
+
+  const AGE_LABELS: Record<string, string> = {
+    baby: 'infant/young child', child: 'child', young: 'young adult',
+    middle: 'middle-aged adult', old: 'elderly'
+  };
+
+  const IDENTITY_LOCK = `IDENTITY LOCK — hard rule, always: face shape, bone structure, proportions, and the exact position/size/shape of eyes, nose, mouth, eyebrows, and ears must stay identical to the original. No reshaping, resizing, or repositioning of any facial feature. Never add or remove moles, freckles, scars, or birthmarks. Never invent skin texture, wrinkles, or interpret film grain/scan noise/damage as facial features. Always compare against the original image; do not re-detect or reinterpret geometry.`;
+
   app.post("/api/gemini/process", async (req, res) => {
     try {
       const {
@@ -260,7 +307,8 @@ async function startServer() {
         beauty,
         customColor,
         customAiPrompt,
-        model
+        model,
+        keyBackground
       }: {
         imageBase64: string;
         bgType: BackgroundType;
@@ -269,6 +317,9 @@ async function startServer() {
         customColor?: string;
         customAiPrompt?: string;
         model?: string;
+        // Set by the restore flow: the photo is a cut-out subject flattened onto this flat
+        // chroma-key colour, which the browser keys back out to transparency afterwards.
+        keyBackground?: string;
       } = req.body;
 
       if (!imageBase64) return res.status(400).json({ error: "Missing image" });
@@ -299,10 +350,6 @@ async function startServer() {
       // the literal text "undefined" into the prompt for every photo that never touched hair color.
       const hair = (beauty.hairColor && beauty.hairColor !== 'original') ? `${beauty.hairColor} (Volume/Intensity: ${beauty.hairVolume}%)` : 'Original';
 
-      const AGE_LABELS: Record<string, string> = {
-        baby: 'infant/young child', child: 'child', young: 'young adult',
-        middle: 'middle-aged adult', old: 'elderly'
-      };
       const demographicHint = (beauty.restorationGender || beauty.restorationAge)
         ? `Subject reference: ${beauty.restorationGender || 'unspecified gender'}, ${AGE_LABELS[beauty.restorationAge || ''] || 'unspecified age'}. Use this ONLY to keep any reconstructed hair/clothing/skin-tone period- and demographic-appropriate when repairing damaged or missing regions — never to alter visible facial features or true identity.`
         : '';
@@ -317,6 +364,9 @@ async function startServer() {
         bgRule = "Set background to RGB(209,213,219), flat, no gradient.";
       } else if (bgType === BackgroundType.CUSTOM && customColor) {
         bgRule = `Set background color to HEX ${customColor}, flat, uniform.`;
+      }
+      if (keyBackground && /^#[0-9a-fA-F]{6}$/.test(keyBackground)) {
+        bgRule = `The background is a flat chroma-key colour ${keyBackground} used to cut the subject out later. Keep EVERY pixel outside the subject exactly ${keyBackground}: perfectly flat, no gradient, shadow, texture, glow or halo. Any area uncovered by an edit (e.g. a smaller garment) must also become ${keyBackground}. Never tint hair, skin or clothing edges with this colour.`;
       }
 
       const systemPrompt = `ROLE: Professional old-photo restoration AI for memorial and keepsake portraits (ảnh thờ, ảnh kỷ niệm). Priority 1 (never violate): preserve the subject's identity exactly, especially on damaged or low-quality source photos. Priority 2: apply the requested restoration and beautification fully and well — do not under-apply it out of excess caution.
@@ -354,49 +404,93 @@ OUTPUT: PNG, high quality, base64, no text, no metadata, no explanation.`;
         ...(maskBase64 ? [{ inlineData: { mimeType: "image/png", data: maskBase64 } }] : [])
       ];
 
-      let response;
-      try {
-        response = await ai.models.generateContent({
-          model: targetModel,
-          contents: [{
-            role: "user",
-            parts: [...imageParts, { text: systemPrompt }]
-          }]
-        });
-      } catch (firstErr: any) {
-        const msg = JSON.stringify(firstErr);
-        if ((msg.includes("403") || msg.includes("404")) && targetModel !== "gemini-2.5-flash-image") {
-          console.warn(`Model ${targetModel} unavailable, falling back to gemini-2.5-flash-image`);
-          response = await ai.models.generateContent({
-            model: "gemini-2.5-flash-image",
-            contents: [{
-              role: "user",
-              parts: [...imageParts, { text: systemPrompt }]
-            }]
-          });
-        } else {
-          throw firstErr;
-        }
-      }
-
-      const candidates = response.candidates;
-      if (candidates && candidates.length > 0 && candidates[0].content && candidates[0].content.parts) {
-        for (const part of candidates[0].content.parts) {
-          if (part.inlineData?.data) {
-            return res.json({ image: `data:image/png;base64,${part.inlineData.data}` });
-          }
-        }
-      }
-
-      throw new Error("AI không trả về ảnh");
+      const image = await generateImage(ai, targetModel, [...imageParts, { text: systemPrompt }]);
+      return res.json({ image });
     } catch (error: any) {
-      console.error("Processing Error:", error);
-      const msg = JSON.stringify(error);
-      let status = 500;
-      if (msg.includes("429")) status = 429;
-      else if (msg.includes("404")) status = 404;
-      else if (msg.includes("403")) status = 403;
-      res.status(status).json({ error: error.message || "PROCESSING_ERROR" });
+      sendAiError(res, error);
+    }
+  });
+
+  // AI restore studio: restore an old photo, apply subject edits, and isolate the subject
+  // on a flat chroma-key colour so the browser can turn the background transparent.
+  app.post("/api/gemini/restore-subject", async (req, res) => {
+    try {
+      const {
+        imageBase64,
+        options,
+        keyColorHex,
+        model
+      }: {
+        imageBase64: string;
+        options: RestoreSubjectOptions;
+        keyColorHex: string;
+        model?: string;
+      } = req.body;
+
+      if (!imageBase64) return res.status(400).json({ error: "Missing image" });
+      if (!keyColorHex || !/^#[0-9a-fA-F]{6}$/.test(keyColorHex)) return res.status(400).json({ error: "Invalid key color" });
+      const o: RestoreSubjectOptions = options || ({} as RestoreSubjectOptions);
+
+      const restore = clamp(o.restorationIntensity ?? 0, 100);
+      const colorize = clamp(o.colorizeIntensity ?? 0, 100);
+      const sharpen = clamp(o.sharpenIntensity ?? 0, 100);
+      const faceDetail = clamp(o.faceDetailIntensity ?? 0, 100);
+
+      const TWEAKS: Record<string, string> = {
+        hair_tidy: "Tidy stray and flyaway hairs while keeping exactly the same hairstyle, parting, length and hairline.",
+        clothes_neat: "Make the existing clothing look clean and neatly pressed (remove creases, stains and lint) without changing its design, colour or cut.",
+        even_light: "Even out harsh, uneven or one-sided lighting on the face and body into soft, frontal studio light, without changing any feature.",
+        posture_upright: "Level tilted shoulders and straighten the collar slightly so the portrait looks upright and formal; keep head pose, gaze and facial expression unchanged.",
+      };
+      const tweaks = (Array.isArray(o.subjectTweaks) ? o.subjectTweaks : [])
+        .map(t => TWEAKS[t]).filter(Boolean);
+
+      const demographicHint = (o.gender || o.age)
+        ? `Subject reference: ${o.gender || 'unspecified gender'}, ${AGE_LABELS[o.age || ''] || 'unspecified age'}. Use this ONLY to keep reconstructed hair/clothing/skin tone period- and demographic-appropriate when repairing damaged or missing regions — never to alter visible facial features or true identity.`
+        : '';
+
+      const subjectEdits: string[] = [...tweaks];
+      if (o.clothingPrompt && o.clothingPrompt.trim()) {
+        subjectEdits.push(`Replace the clothing with "${o.clothingPrompt.trim()}" — edit strictly below the neck; must not alter neck, shoulders or posture.`);
+      }
+      if (o.subjectPrompt && o.subjectPrompt.trim()) {
+        subjectEdits.push(`User request (perform ONLY if it does not violate the identity lock): "${o.subjectPrompt.trim()}"`);
+      }
+
+      const prompt = `ROLE: Professional AI photo restorer and retoucher preparing a cut-out subject for a memorial / keepsake portrait (ảnh thờ, ảnh kỷ niệm). Priority 1 (never violate): preserve the subject's identity exactly. Priority 2: restore and edit the subject well. Priority 3: deliver the subject on a perfectly clean chroma-key background.
+
+${IDENTITY_LOCK} If no person can be found, still restore the photo and keep its main object as the subject.
+${demographicHint}
+
+STEP 1 — RESTORE (judge the photo's real condition first; the intensities are a CEILING, not a target):
+- Restoration ${restore}/100: remove fading, yellowing, colour casts, film grain, scan noise, moiré and JPEG artifacts; recover tonal range and contrast.
+- ${o.repairDamage !== false ? 'Repair physical damage: scratches, cracks, tears, creases/folds, dust, water and mould stains, missing or torn corners — reconstruct only what is missing, consistent with the surrounding detail.' : 'Do not reconstruct torn or missing regions; only clean the image.'}
+- Face detail ${faceDetail}/100: recover a sharp, natural, photographic face from blur (eyes, eyelids, lips, hairline) strictly within the existing geometry — no beautification, no new features, no "AI face".
+- Colorization ${colorize}/100: ONLY if the source is grayscale/monochrome/sepia, colourise with natural, period-appropriate skin, hair and clothing colours; skip entirely if it is already in colour.
+- Sharpen ${sharpen}/100: skip if it would create halos or grainy artifacts on skin.
+- Already clean, modern photo → skip restoration/colorization/sharpening.
+
+STEP 2 — SUBJECT EDITS (cosmetic only, never geometry of the face):
+${subjectEdits.length ? subjectEdits.map(e => `- ${e}`).join('\n') : '- None. Keep the subject as restored.'}
+
+STEP 3 — ISOLATE THE SUBJECT ON A CHROMA-KEY BACKGROUND (mandatory):
+- ${o.isolateMainSubject !== false ? 'The subject is the ONE main person (the largest / most central / sharpest face). Every other person, part of a person, object, furniture, text, stamp, date mark, frame, mount or paper border is background.' : 'The subject is every person in the photo together with what they hold or wear. Everything else — scenery, furniture, text, stamps, frame, mount or paper border — is background.'}
+- Replace ALL background with ONE perfectly flat, uniform colour ${keyColorHex}. No gradient, shading, shadow, vignette, texture, noise, reflections or border — every background pixel must be exactly ${keyColorHex}.
+- Keep the subject complete: whole head and all hair (including fine strands and the hair silhouette), ears, neck, shoulders and all visible clothing. Clean, natural, anti-aliased edges; no outline, glow, halo or leftover old background around hair.
+- Never let ${keyColorHex} tint or reflect onto hair, skin or clothing, and do not use that colour anywhere on the subject.
+- Keep the subject's size, position and framing exactly as in the input: same canvas, same aspect ratio, no crop, no zoom, no re-centering.
+
+OUTPUT: one high-quality PNG image only — no text, no captions, no explanation.`;
+
+      const targetModel = model || "gemini-3-pro-image";
+      console.log(`[Gemini Restore] Restoring + isolating subject with model: ${targetModel}`);
+      const image = await generateImage(getAI(), targetModel, [
+        { inlineData: { mimeType: /^data:(image\/[\w.+-]+);base64,/.exec(imageBase64)?.[1] || "image/png", data: stripDataUrl(imageBase64) } },
+        { text: prompt }
+      ]);
+      return res.json({ image });
+    } catch (error: any) {
+      sendAiError(res, error);
     }
   });
 

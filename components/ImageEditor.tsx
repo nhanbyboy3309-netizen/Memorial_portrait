@@ -6,6 +6,7 @@ import { t } from '../services/i18n';
 import { buildToneFilterMarkup, isToneFilterActive } from '../services/toneFilter';
 import { drawInfoBand } from '../services/infoBand';
 import BlemishBrushOverlay from './BlemishBrushOverlay';
+import { KeyColorId, MatteOptions, KEY_COLORS, flattenOnColor, keyOutBackground, paintBackground, backdropStyle } from '../services/subjectMatte';
 
 // Sub-components
 import EditorClothingTab from './EditorClothingTab';
@@ -25,6 +26,11 @@ interface ImageEditorProps {
   onNext: () => void;
   onRetake: () => void;
   config: AppConfig;
+  // Set by the AI restore flow: originalImage is a cut-out subject on a transparent
+  // background. Backgrounds are then composited in the browser (no AI call), and AI
+  // edits run on the subject flattened onto this key colour, keyed out again afterwards.
+  transparentSubject?: { keyColor: KeyColorId; matte: MatteOptions };
+  retakeLabel?: string;
 }
 
 type EditorTab = 'crop' | 'background' | 'beauty' | 'clothing' | 'makeup' | 'restoration' | 'info';
@@ -36,8 +42,11 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
   onProcessedImage,
   onNext,
   onRetake,
-  config
+  config,
+  transparentSubject,
+  retakeLabel
 }) => {
+  const isTransparent = !!transparentSubject;
   const [baseImage, setBaseImage] = useState<string>(originalImage);
   const [processedUrl, setProcessedUrl] = useState<string>(originalImage);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -74,8 +83,9 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
   const getAiSettingsHash = useCallback((s: PhotoSettings) => {
     const beauty = s.beauty;
     return JSON.stringify({
-       background: s.background,
-       customBg: s.customBackgroundColor,
+       // With a transparent subject the background is composited locally, never by the AI.
+       background: isTransparent ? 'transparent' : s.background,
+       customBg: isTransparent ? undefined : s.customBackgroundColor,
        cloth: s.clothingPrompt,
        customPrompt: s.customAiPrompt, // Added custom prompt to hash
        blemish: beauty.blemishIntensity,
@@ -88,7 +98,7 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
        age: beauty.restorationAge,
        makeup: [beauty.lipstickColor, beauty.lipstickIntensity, beauty.blushColor, beauty.blushIntensity, beauty.eyebrowIntensity, beauty.eyelashIntensity, beauty.contourIntensity]
     });
-  }, []);
+  }, [isTransparent]);
 
   // Baseline hash for "nothing AI-related has been requested yet" — built from the
   // SAME shape as getAiSettingsHash (just with every AI-affecting field neutralized)
@@ -132,15 +142,23 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
     setLoadingAction(t('editor.loading', config));
     
     try {
-      const result = await processIDPhoto(
-          baseImage, 
-          settings.background, 
+      const keyHex = transparentSubject ? KEY_COLORS[transparentSubject.keyColor].hex : undefined;
+      // The AI cannot read or write transparency: send the subject on the flat key colour
+      // and key the answer back out to a transparent subject.
+      const input = keyHex ? await flattenOnColor(baseImage, keyHex) : baseImage;
+      let result = await processIDPhoto(
+          input, 
+          keyHex ? BackgroundType.ORIGINAL : settings.background, 
           settings.clothingPrompt, 
           settings.beauty, 
           settings.size,
-          settings.customBackgroundColor,
-          settings.customAiPrompt
+          keyHex ? undefined : settings.customBackgroundColor,
+          settings.customAiPrompt,
+          keyHex
       );
+      if (transparentSubject) {
+        result = await keyOutBackground(result, transparentSubject.keyColor, transparentSubject.matte);
+      }
       setProcessedUrl(result);
       setAppliedHash(currentHash);
 
@@ -177,7 +195,7 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
       setIsProcessing(false);
       setLoadingAction('');
     }
-  }, [settings, baseImage, getAiSettingsHash, config, editHistory]); 
+  }, [settings, baseImage, getAiSettingsHash, config, editHistory, transparentSubject]); 
 
   const handleSelectHistory = (item: HistoryItem, index: number) => {
     setProcessedUrl(item.url);
@@ -188,6 +206,15 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
   const handleAiBeautyChange = (key: keyof typeof settings.beauty, value: any) => onUpdateSettings({ ...settings, beauty: { ...settings.beauty, [key]: value } });
   const handleClientBeautyChange = (key: keyof typeof settings.beauty, value: any) => onUpdateSettings({ ...settings, beauty: { ...settings.beauty, [key]: value } });
   const handleBgChange = (bgType: BackgroundType, hex?: string) => onUpdateSettings({ ...settings, background: bgType, customBackgroundColor: hex });
+
+  // Transparent-subject mode: the background chosen in the "Nền" tab (a colour or a CSS
+  // gradient), or null for "Trong suốt" (keep the PNG transparent).
+  const subjectBackdrop = useMemo<string | null>(() => {
+    if (!isTransparent || settings.background === BackgroundType.ORIGINAL) return null;
+    if (settings.background === BackgroundType.CUSTOM && settings.customBackgroundColor) return settings.customBackgroundColor;
+    const item = (config.backgroundConfig || []).find(b => b.type === settings.background);
+    return item ? (item.isGradient && item.gradientValue ? item.gradientValue : item.hexColor) : '#ffffff';
+  }, [isTransparent, settings.background, settings.customBackgroundColor, config.backgroundConfig]);
 
   const toneFilterId = `tone-filter-${useId()}`;
   const toneFilterActive = isToneFilterActive(settings.beauty);
@@ -222,6 +249,7 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
         img.onload = () => {
             canvas.width = img.width; canvas.height = img.height;
             if (ctx) {
+                if (subjectBackdrop) paintBackground(ctx, canvas.width, canvas.height, subjectBackdrop);
                 ctx.filter = imageFilters; ctx.drawImage(img, 0, 0, canvas.width, canvas.height); ctx.filter = 'none';
                 if (settings.size === PhotoSize.SIZE_20X30) {
                     drawInfoBand(ctx, {
@@ -245,6 +273,9 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
   };
 
   const handleConfirmRetake = () => {
+    // With a custom label the button is a plain "back" step (restore flow): this editor
+    // stays mounted, so nothing is lost and there is nothing to confirm.
+    if (retakeLabel) { onRetake(); return; }
     const hasEdits = editHistory.length > 0 || hasPendingAiChanges || baseImage !== originalImage || processedUrl !== originalImage;
     if (hasEdits) {
       if (confirm("Bạn có chắc muốn chọn ảnh khác? Mọi chỉnh sửa trên ảnh hiện tại sẽ bị hủy.")) {
@@ -291,6 +322,7 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
         <ManualCropper 
             imageSrc={processedUrl}
             photoSize={settings.size}
+            keepTransparency={isTransparent}
             onCancel={() => setIsCropping(false)}
             onConfirm={handleCropConfirm}
         />
@@ -303,10 +335,10 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
         <div className="hidden md:flex px-6 py-5 border-b border-slate-100 dark:border-slate-800 justify-between items-center shrink-0">
           <div className="flex flex-col">
               <h2 className="text-lg font-black text-slate-900 dark:text-white uppercase tracking-tight">Biên tập ảnh</h2>
-              <span className="text-[9px] font-black text-brand-600 uppercase tracking-widest">ID Engine v2.5.2</span>
+              <span className="text-[9px] font-black text-brand-600 uppercase tracking-widest">{isTransparent ? 'Chủ thể đã tách nền' : 'ID Engine v2.5.2'}</span>
           </div>
           <button onClick={handleConfirmRetake} className="px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-500 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-xl text-[10px] font-black uppercase tracking-[0.1em] transition-all duration-300 border border-slate-200 dark:border-slate-700">
-            {t('editor.btn.retake', config) || 'Chọn ảnh khác'}
+            {retakeLabel || t('editor.btn.retake', config) || 'Chọn ảnh khác'}
           </button>
         </div>
 
@@ -358,7 +390,7 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
 
         {/* Tab Content Area - Controlled Height */}
         <div className="flex-1 overflow-y-auto p-4 bg-white dark:bg-slate-900 scrollbar-hide animate-fadeIn">
-          {activeTab === 'background' && <EditorBackgroundTab config={config} settings={settings} onBgChange={handleBgChange} />}
+          {activeTab === 'background' && <EditorBackgroundTab config={config} settings={settings} onBgChange={handleBgChange} transparentSubject={isTransparent} />}
           {activeTab === 'restoration' && (
             <EditorRestorationTab 
                 config={config} 
@@ -418,7 +450,7 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
       <div className="flex-1 bg-slate-200 dark:bg-slate-950 relative flex items-center justify-center p-4 md:p-8 h-[45dvh] md:h-full shrink-0 order-1 md:order-2">
         {/* Mobile Retake Button */}
         <button onClick={handleConfirmRetake} className="md:hidden absolute top-4 left-4 z-30 px-3 py-1.5 bg-white/80 dark:bg-slate-800/80 backdrop-blur-md text-slate-600 dark:text-slate-300 rounded-lg text-[9px] font-black uppercase tracking-widest shadow-sm">
-          {t('editor.btn.retake', config) || 'Chụp lại'}
+          {retakeLabel || t('editor.btn.retake', config) || 'Chụp lại'}
         </button>
         {isProcessing && (
           <div className="absolute inset-0 z-40 bg-slate-900/60 backdrop-blur-md flex flex-col items-center justify-center animate-fadeIn">
@@ -431,7 +463,10 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
         
         {/* Comparison Image Container */}
         <div ref={imageContainerRef} className="relative shadow-2xl rounded-2xl md:rounded-[2rem] border-[4px] md:border-[10px] border-white dark:border-slate-800 bg-white dark:bg-slate-800 overflow-hidden max-h-full max-w-full cursor-col-resize touch-none group"
-             style={{ aspectRatio: '2/3', height: '100%', maxHeight: '100%', containerType: 'size' } as React.CSSProperties}
+             style={{
+               aspectRatio: '2/3', height: '100%', maxHeight: '100%', containerType: 'size',
+               ...(isTransparent ? backdropStyle(subjectBackdrop) : {})
+             } as React.CSSProperties}
              onMouseDown={() => { if (!brushActive) isDraggingRef.current = true; }}
              onTouchStart={() => { if (!brushActive) isDraggingRef.current = true; }}
              onMouseMove={(e) => {
@@ -449,7 +484,14 @@ const ImageEditor: React.FC<ImageEditorProps> = ({
                }
              }}
         >
-          <img src={baseImage} className="absolute inset-0 w-full h-full object-contain pointer-events-none" alt="Original" />
+          <img
+            src={baseImage}
+            className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+            // A transparent result would let the original show through its empty areas:
+            // show the original only on the right-hand side of the comparison slider.
+            style={isTransparent ? { clipPath: `inset(0 0 0 ${sliderPosition}%)` } : undefined}
+            alt="Original"
+          />
           <div className="absolute inset-0 w-full h-full pointer-events-none" style={{ clipPath: `inset(0 ${100 - sliderPosition}% 0 0)` }}>
              <img src={processedUrl} className="absolute inset-0 w-full h-full object-contain" style={{ filter: imageFilters }} alt="Processed" />
              {infoBandVisible && (
