@@ -85,3 +85,9 @@ textarea { height: 56px; }
 details.more { margin-top: 8px; }
 details.more summary { cursor: pointer; font-size: 10px; font-weight: bold; opacity: 0.8; outline: none; }
 #cutoutSection .row .btn { margin-top: 6px; }
+
+/* Cập nhật tự động */
+.version { opacity: 0.6; font-weight: normal; text-transform: none; }
+.update { background: rgba(38, 128, 235, 0.15); border: 1px solid rgba(38, 128, 235, 0.6); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
+.update-title { font-weight: bold; font-size: 11px; }
+#updateNotes { white-space: pre-line; }

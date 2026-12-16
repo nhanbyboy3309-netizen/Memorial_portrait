@@ -8,4 +8,6 @@ window.MEMORIAL_CONFIG = {
   accessToken: '',
   // Google Apps Script lưu ảnh (giống Admin › Google Apps Script URL của Memorial).
   scriptUrl: 'https://script.google.com/macros/s/AKfycbzYupbe7DhcLUGPUUJ3VbkRkpMj1ioRyfn2LlPYwPt0t_VUao4Wl_XT8-vxbojU39Nl/exec',
+  // Kênh cập nhật tự động (release/update.json trên nhánh main của repo GitHub).
+  updateUrl: 'https://raw.githubusercontent.com/nhanbyboy3309-netizen/Memorial_portrait/main/release/update.json',
 };

@@ -12,7 +12,7 @@ chạy (thư mục gốc repo, có `GEMINI_API_KEY`).
 
 ### Cách nhanh: gói cài đặt `.zip` (khuyên dùng)
 
-Tải **[`release/MemorialAI-Photoshop-v1.2.0.zip`](../release/MemorialAI-Photoshop-v1.2.0.zip)**, giải nén, tắt Photoshop rồi:
+Tải **[`release/MemorialAI-Photoshop-v1.3.0.zip`](../release/MemorialAI-Photoshop-v1.3.0.zip)**, giải nén, tắt Photoshop rồi:
 
 - **Windows**: nhấp đúp `CAI-DAT-Windows.bat`
 - **macOS**: nhấp đúp `CAI-DAT-macOS.command` (lần đầu: chuột phải › *Open* nếu macOS chặn)
@@ -25,6 +25,17 @@ Gỡ bỏ: `GO-CAI-DAT-Windows.bat` / `GO-CAI-DAT-macOS.command`. Chi tiết tro
 Trong gói `.zip`, nhấp đúp `TAO-FILE-ZXP-Windows.bat` (Windows, cần Internet lần đầu): script tải
 công cụ ký chính thức `ZXPSignCmd` của Adobe, tạo chứng chỉ tự ký và xuất `MemorialAI.zxp`.
 Mở file này bằng Anastasiy's Extension Manager hoặc ZXPInstaller để cài.
+
+### Cập nhật tự động
+
+Panel tự kiểm tra bản mới khi mở (và mỗi 6 giờ), hoặc qua menu **≡ › Kiểm tra cập nhật**. Khi có bản
+mới, panel hiện ghi chú phiên bản và nút **⬇ Cập nhật ngay**: tải gói từ GitHub, kiểm tra sha256 và
+phiên bản, ghi đè thư mục extension, rồi nhắc khởi động lại Photoshop.
+
+Kênh cập nhật là `release/update.json` trên **nhánh `main`** (cấu hình `updateUrl` trong `js/config.js`).
+Ra bản mới: tăng `ExtensionBundleVersion` trong `CSXS/manifest.xml`, ghi chú vào `CHANGELOG.md`
+(mục `## <phiên bản>`), chạy `npm run package:ps`, rồi đưa thay đổi lên `main`
+(`release/update.json` + gói `.zip`). Máy cài từ bản 1.3.0 trở đi sẽ tự thấy bản mới.
 
 ### Đóng gói lại sau khi sửa code
 

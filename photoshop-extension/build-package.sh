@@ -62,3 +62,24 @@ mkdir -p "$OUT_DIR"
 rm -f "$OUT_DIR/$NAME.zip"
 (cd "$STAGE" && find "$NAME" | LC_ALL=C sort | zip -q -X -9 "$OUT_DIR/$NAME.zip" -@)
 echo "Đã tạo: release/$NAME.zip ($(du -h "$OUT_DIR/$NAME.zip" | cut -f1))"
+
+# Kênh cập nhật tự động: release/update.json (panel đọc từ nhánh main trên GitHub)
+UPDATE_BASE="${MEMORIAL_UPDATE_BASE:-https://raw.githubusercontent.com/nhanbyboy3309-netizen/Memorial_portrait/main/release}"
+node - "$OUT_DIR/$NAME.zip" "$VERSION" "$UPDATE_BASE/$NAME.zip" "$HERE/CHANGELOG.md" "$OUT_DIR/update.json" <<'NODE'
+const fs = require('fs'), crypto = require('crypto');
+const [zip, version, url, changelog, out] = process.argv.slice(2);
+const buf = fs.readFileSync(zip);
+let notes = '';
+if (fs.existsSync(changelog)) {
+  const text = fs.readFileSync(changelog, 'utf8');
+  const start = text.indexOf('## ' + version + '\n');
+  if (start >= 0) {
+    const rest = text.slice(start + version.length + 4);
+    const end = rest.search(/^## /m);
+    notes = (end >= 0 ? rest.slice(0, end) : rest).trim();
+  }
+}
+const info = { version, url, sha256: crypto.createHash('sha256').update(buf).digest('hex'), size: buf.length, notes };
+fs.writeFileSync(out, JSON.stringify(info, null, 2) + '\n');
+console.log('Đã tạo: release/update.json (v' + version + ')');
+NODE

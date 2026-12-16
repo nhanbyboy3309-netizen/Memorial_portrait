@@ -521,6 +521,65 @@ async function sessionDocOpen() {
 }
 
 // ---------------- actions ----------------
+// ---------------- auto-update ----------------
+const UPDATE_EVERY_MS = 6 * 60 * 60 * 1000;
+let currentVersion = '';
+let pendingUpdate = null;
+
+function readCurrentVersion() {
+  try {
+    const U = window.MemorialUpdater;
+    currentVersion = U.installedVersion(U.extensionDir());
+  } catch (e) {
+    currentVersion = '';
+  }
+  $('appVersion').textContent = currentVersion ? `v${currentVersion}` : '';
+}
+
+// Looks for a newer version. manual = from the flyout menu (reports "up to date" / errors).
+async function checkForUpdates(manual) {
+  const url = (BUILT_IN.updateUrl || '').trim();
+  if (!url || !window.MemorialUpdater || !currentVersion) {
+    if (manual) setStatus('Bản cài này chưa hỗ trợ cập nhật tự động.', true);
+    return;
+  }
+  try {
+    const res = await window.MemorialUpdater.check(url, currentVersion);
+    if (res.available) {
+      pendingUpdate = res.latest;
+      $('updateTitle').textContent = `🔔 Có bản mới v${res.latest.version} (đang dùng v${currentVersion})`;
+      $('updateNotes').textContent = res.latest.notes || '';
+      $('installUpdate').classList.remove('hidden');
+      $('installUpdate').disabled = false;
+      $('reloadPanel').classList.add('hidden');
+      $('updateBox').classList.remove('hidden');
+    } else if (manual) {
+      setStatus(`Đang dùng bản mới nhất (v${currentVersion}).`);
+    }
+  } catch (e) {
+    if (manual) setStatus('Không kiểm tra được bản cập nhật: ' + e.message, true);
+  }
+}
+
+async function onInstallUpdate() {
+  if (!pendingUpdate) return;
+  if (busy) return setStatus('Đợi thao tác hiện tại xong rồi cập nhật.', true);
+  $('installUpdate').disabled = true;
+  try {
+    const U = window.MemorialUpdater;
+    const version = await U.install(pendingUpdate, U.extensionDir(), (msg) => setStatus(msg));
+    pendingUpdate = null;
+    $('updateTitle').textContent = `✅ Đã cập nhật lên v${version}`;
+    $('updateNotes').textContent = 'Khởi động lại Photoshop để dùng bản mới (hoặc bấm "Tải lại panel" nếu chỉ thay đổi giao diện).';
+    $('installUpdate').classList.add('hidden');
+    $('reloadPanel').classList.remove('hidden');
+    setStatus(`Đã cài bản v${version}. Khởi động lại Photoshop để dùng bản mới.`);
+  } catch (e) {
+    $('installUpdate').disabled = false;
+    setStatus('Cập nhật thất bại: ' + e.message, true);
+  }
+}
+
 // ---- admin connection settings (flyout menu only) ----
 function openAdmin() {
   $('serverUrl').value = settings.serverUrl || '';
@@ -565,6 +624,7 @@ function setupFlyoutMenu() {
   try {
     cep.invokeSync('setPanelFlyoutMenu',
       '<Menu><MenuItem Id="reconnect" Label="Kết nối lại máy chủ Memorial"/>'
+      + '<MenuItem Id="update" Label="Kiểm tra cập nhật"/>'
       + '<MenuItem Id="admin" Label="Cài đặt kết nối (quản trị)..."/></Menu>');
     cep.addEventListener('com.adobe.csxs.events.flyoutMenuClicked', (event) => {
       let data = event && event.data;
@@ -572,6 +632,7 @@ function setupFlyoutMenu() {
       const id = data && (data.menuId || data.menuName);
       if (id === 'admin') openAdmin();
       else if (id === 'reconnect') connect(false);
+      else if (id === 'update') checkForUpdates(true);
     });
   } catch (e) { /* flyout menu unsupported */ }
 }
@@ -740,6 +801,8 @@ async function onFinish() {
     setStatus('Đang đẩy ảnh lên Memorial...');
     const result = await backendComplete(readDataUrl(outPath, format === 'png' ? 'image/png' : 'image/jpeg'), $('photoSize').value);
     lastResultUrl = serverBase() + result.viewerPath;
+    setStatus(`Đang kiểm tra ảnh ${result.id} trên Memorial...`);
+    const verify = await verifyPublished(result.id);
     let savedNote = '';
     lastSavedFolder = '';
     if ($('saveLocal').checked) {
@@ -788,9 +851,8 @@ async function onFinish() {
     }
     $('openPrintAgain').classList.toggle('hidden', !lastSheetPath);
     $('resultId').textContent = result.id;
-    $('resultNote').textContent = (result.savedToCloud
-      ? 'Đã lưu lên Memorial (Google Drive) và máy chủ.'
-      : `Đã lưu trên máy chủ Memorial; chưa lưu được lên Google Drive${result.cloudError ? ` (${result.cloudError})` : ''}.`) +
+    $('resultNote').textContent = verify.text +
+      (!result.savedToCloud && result.cloudError ? `\nLỗi lưu Google Drive: ${result.cloudError}` : '') +
       `\n${lastResultUrl}` + savedNote + printNote;
     $('resultBox').classList.remove('hidden');
     setStatus(`Hoàn thành phiên ${session.id} → mã ảnh ${result.id}.`);
@@ -852,6 +914,19 @@ async function showAppLogo() {
     img.src = src;
     img.classList.add('custom');
   } catch (e) { /* keep the built-in logo */ }
+}
+
+// Reads the photo back the way the Memorial viewer page (QR link) does: Google Apps Script
+// getPhoto (Drive + Sheet) and the server's /api/photos/:id. Returns { cloud, server, text }.
+async function verifyPublished(id) {
+  const [cloud, server] = await Promise.all([
+    callAppsScript('getPhoto', { id }, 30000).then((r) => !!(r && r.success && r.photo && String(r.photo.id) === id), () => false),
+    rawRequest(`/api/photos/${encodeURIComponent(id)}`).then((r) => !!(r.ok && r.json && r.data.success && r.data.photo), () => false),
+  ]);
+  const text = cloud || server
+    ? `✅ Đã kiểm tra: ảnh ${id} có trên Memorial — Google Drive ${cloud ? '✓' : '✗'} · máy chủ ${server ? '✓' : '✗'}. Quét QR hoặc mở link để xem.`
+    : `⚠️ Chưa đọc lại được ảnh ${id} trên Memorial (Google Drive ✗ · máy chủ ✗). Thử mở link bên dưới; nếu không thấy ảnh, bấm Hoàn thành lại.`;
+  return { cloud, server, text };
 }
 
 // Print page settings (shop name, logo, QR footer) from the Memorial cloud config, else defaults.
@@ -989,6 +1064,11 @@ async function init() {
   if (session && !(await sessionDocOpen())) { session = null; store.set('session', null); }
 
   connect(true).then(showAppLogo);
+  readCurrentVersion();
+  $('installUpdate').addEventListener('click', onInstallUpdate);
+  $('reloadPanel').addEventListener('click', () => window.location.reload());
+  checkForUpdates(false);
+  setInterval(() => checkForUpdates(false), UPDATE_EVERY_MS);
   refreshUi();
   poll();
 }

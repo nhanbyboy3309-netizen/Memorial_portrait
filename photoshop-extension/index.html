@@ -9,9 +9,17 @@
     <img id="appLogo" class="app-logo" src="icons/logo.png" alt="" />
     <div class="brand">
       <div class="title">MEMORIAL AI</div>
-      <div class="subtitle">Phục hồi · Chỉnh chủ thể · Tách nền</div>
+      <div class="subtitle">Phục hồi · Chỉnh chủ thể · Tách nền <span id="appVersion" class="version"></span></div>
     </div>
     <div id="connDot" class="dot" title="Chưa kết nối"></div>
+  </div>
+
+  <!-- CẬP NHẬT TỰ ĐỘNG -->
+  <div id="updateBox" class="update hidden">
+    <div id="updateTitle" class="update-title"></div>
+    <div id="updateNotes" class="hint"></div>
+    <button id="installUpdate" class="btn primary">⬇ Cập nhật ngay</button>
+    <button id="reloadPanel" class="btn secondary hidden">↻ Tải lại panel</button>
   </div>
 
   <!-- CÀI ĐẶT KẾT NỐI (quản trị) — chỉ mở từ menu ≡ của panel -->
@@ -217,6 +225,7 @@
   <script src="js/defaults.js"></script>
   <script src="js/chromakey.js"></script>
   <script src="js/printsheet.js"></script>
+  <script src="js/updater.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>
