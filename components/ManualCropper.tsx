@@ -8,7 +8,6 @@ interface ManualCropperProps {
   photoSize: PhotoSize;
   onCancel: () => void;
   onConfirm: (croppedImage: string) => void;
-  keepTransparency?: boolean; // cut-out subjects: leave the area outside the photo transparent instead of white
 }
 
 /*
@@ -135,7 +134,7 @@ const Icon: React.FC<{ d: string; className?: string }> = ({ d, className = 'w-4
   </svg>
 );
 
-const ManualCropper: React.FC<ManualCropperProps> = ({ imageSrc, onCancel, onConfirm, keepTransparency }) => {
+const ManualCropper: React.FC<ManualCropperProps> = ({ imageSrc, onCancel, onConfirm }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
 
@@ -406,10 +405,8 @@ const ManualCropper: React.FC<ManualCropperProps> = ({ imageSrc, onCancel, onCon
     canvas.width = outW; canvas.height = outH;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    if (!keepTransparency) {
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, outW, outH);
-    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, outW, outH);
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = 'high';
     // canvas = scale · translate(-crop origin) · rotate(theta) · (image point - image centre)

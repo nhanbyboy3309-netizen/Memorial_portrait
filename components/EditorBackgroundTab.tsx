@@ -1,16 +1,14 @@
 import React from 'react';
 import { BackgroundType, AppConfig, PhotoSettings } from '../types';
 import { t } from '../services/i18n';
-import { CHECKERBOARD_CSS } from '../services/subjectMatte';
 
 interface EditorBackgroundTabProps {
   config: AppConfig;
   settings: PhotoSettings;
   onBgChange: (bg: BackgroundType, hex?: string) => void;
-  transparentSubject?: boolean; // cut-out subject: the "original" choice means a transparent background
 }
 
-const EditorBackgroundTab: React.FC<EditorBackgroundTabProps> = ({ config, settings, onBgChange, transparentSubject }) => {
+const EditorBackgroundTab: React.FC<EditorBackgroundTabProps> = ({ config, settings, onBgChange }) => {
   return (
     <div className="grid grid-cols-2 gap-3 animate-fadeIn pb-6">
        {(config.backgroundConfig || []).map(bg => {
@@ -53,13 +51,9 @@ const EditorBackgroundTab: React.FC<EditorBackgroundTabProps> = ({ config, setti
            : 'border-gray-100 dark:border-gray-700 bg-white dark:bg-gray-800 hover:border-brand-200'
          }`}
        >
-         {transparentSubject ? (
-           <div className="w-10 h-10 rounded-xl border-2 border-white dark:border-gray-600 shadow-sm" style={CHECKERBOARD_CSS}></div>
-         ) : (
-           <div className="w-10 h-10 rounded-xl bg-gray-100 dark:bg-gray-700 flex items-center justify-center text-xl shadow-inner">📷</div>
-         )}
+         <div className="w-10 h-10 rounded-xl bg-gray-100 dark:bg-gray-700 flex items-center justify-center text-xl shadow-inner">📷</div>
          <span className={`text-[11px] font-black uppercase tracking-tight ${settings.background === BackgroundType.ORIGINAL ? 'text-brand-700 dark:text-brand-400' : 'text-gray-700 dark:text-gray-400'}`}>
-           {transparentSubject ? 'Trong suốt' : t('editor.label.original', config)}
+           {t('editor.label.original', config)}
          </span>
        </button>
     </div>

@@ -4,7 +4,6 @@ import PhotoBooth from './components/PhotoBooth';
 import AdminDashboard from './components/AdminDashboard';
 import PhotoViewer from './components/PhotoViewer';
 import MobileCaptureClient from './components/MobileCaptureClient';
-import RestoreFlow from './components/RestoreFlow';
 import { AppConfig, PhotoSize } from './types';
 import { getConfig, applyTheme, applyThemeMode, updateFavicon, saveConfig } from './services/configService';
 import { getAppConfigFromCloud } from './services/databaseService';
@@ -22,10 +21,6 @@ const App: React.FC = () => {
   const [mobileInitialSize, setMobileInitialSize] = useState<PhotoSize>(PhotoSize.SIZE_20X30);
   
   const [boothKey, setBoothKey] = useState(0);
-  // AI restore module (restore + subject edit + transparent cut-out → editor → Memorial).
-  // Also reachable directly with ?mode=restore.
-  const [isRestoreMode, setIsRestoreMode] = useState(false);
-  const [restoreKey, setRestoreKey] = useState(0);
 
   useEffect(() => {
     const loadedConfig = getConfig();
@@ -59,8 +54,6 @@ const App: React.FC = () => {
     };
     syncCloudConfig();
     
-    if (params.get('mode') === 'restore') setIsRestoreMode(true);
-
     const photoId = params.get('photoId');
     if (photoId) setViewerPhotoId(photoId);
 
@@ -81,14 +74,8 @@ const App: React.FC = () => {
     setIsStarted(true);
   };
 
-  const handleStartRestore = () => {
-    setRestoreKey(prev => prev + 1);
-    setIsRestoreMode(true);
-  };
-
   const handleHome = () => {
     setIsStarted(false);
-    setIsRestoreMode(false);
   };
 
   const handleAdminLogin = (e: React.FormEvent) => {
@@ -126,14 +113,6 @@ const App: React.FC = () => {
     );
   }
 
-  if (isRestoreMode) {
-    return (
-      <div className="min-h-[100dvh] w-full font-sans flex flex-col overflow-y-auto overflow-x-hidden bg-white dark:bg-gray-900">
-        <RestoreFlow key={restoreKey} config={config} onHome={handleHome} />
-      </div>
-    );
-  }
-
   if (!isStarted) {
     return (
       <div className="min-h-[100dvh] w-full bg-gradient-to-br from-slate-900 via-slate-800 to-black flex items-center justify-center p-4 md:p-6 relative overflow-y-auto font-sans">
@@ -166,10 +145,6 @@ const App: React.FC = () => {
             <button onClick={handleStart} className="group relative px-8 py-4 md:px-10 md:py-5 bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-500 hover:to-brand-400 text-white rounded-2xl font-bold text-lg md:text-2xl shadow-xl transition-all duration-300 flex items-center gap-3 md:gap-4 mx-auto overflow-hidden ring-4 ring-white/10 active:scale-95">
               <span>{t('btn.start', config)}</span>
               <svg className="w-5 h-5 md:w-8 md:h-8 group-hover:translate-x-2 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="3" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
-            </button>
-            <button onClick={handleStartRestore} className="px-6 py-3 md:px-8 md:py-4 bg-white/10 hover:bg-white/20 text-white rounded-2xl font-bold text-sm md:text-lg border border-white/20 hover:border-white/40 backdrop-blur-sm transition-all duration-300 flex items-center gap-3 active:scale-95">
-              <span className="text-xl md:text-2xl">🕰️</span>
-              <span>{t('btn.restore', config)}</span>
             </button>
           </div>
         </div>

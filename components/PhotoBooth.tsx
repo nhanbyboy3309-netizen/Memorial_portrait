@@ -3,8 +3,7 @@ import React, { useState } from 'react';
 import CameraCapture from './CameraCapture';
 import ImageEditor from './ImageEditor';
 import PrintPreview from './PrintPreview';
-import { AppStep, PhotoSettings, SavedPhoto, AppConfig } from '../types';
-import { createDefaultPhotoSettings } from '../services/defaultSettings';
+import { AppStep, BackgroundType, PhotoSettings, PhotoSize, SavedPhoto, AppConfig, SkinToneType } from '../types';
 
 interface PhotoBoothProps {
   onSaveToGallery?: () => void;
@@ -19,7 +18,48 @@ const PhotoBooth: React.FC<PhotoBoothProps> = ({ onSaveToGallery, initialPhoto, 
   const [capturedImage, setCapturedImage] = useState<string>(initialPhoto ? initialPhoto.dataUrl : '');
   const [processedImage, setProcessedImage] = useState<string>(initialPhoto ? initialPhoto.dataUrl : '');
   
-  const [settings, setSettings] = useState<PhotoSettings>(initialPhoto ? initialPhoto.settings : createDefaultPhotoSettings(config, { origin: 'booth' }));
+  const [settings, setSettings] = useState<PhotoSettings>(initialPhoto ? initialPhoto.settings : {
+    size: PhotoSize.SIZE_20X30, 
+    background: BackgroundType.BLUE,
+    clothingPrompt: undefined,
+    info: {
+      enabled: false,
+      text: '',
+      alignment: 'center',
+      fontSize: 20,
+      color: '#000000'
+    },
+    beauty: {
+      smoothSkin: 0,
+      blemishIntensity: 0,
+      restorationIntensity: 0, 
+      colorizeIntensity: 0, 
+      sharpenIntensity: 0, 
+      hairVolume: 0,
+      hairStyle: 'original',
+      makeupStyle: 'natural',
+      skinToneType: SkinToneType.NATURAL,
+      skinToneIntensity: 0,
+      lighting: 0,
+      contrast: 0,
+      lipstickColor: 'pink',
+      lipstickIntensity: 0,
+      blushColor: 'pink_soft',
+      eyebrowIntensity: 0,
+      eyelashIntensity: 0,
+      contourIntensity: 0,
+      blushIntensity: 0,
+      highlightIntensity: 0,
+      shadowIntensity: 0,
+      midtoneIntensity: 0,
+      cyanIntensity: 0,
+      magentaIntensity: 0,
+      yellowIntensity: 0,
+      keyIntensity: 0
+    },
+    printQuantity: 1, 
+    phoneNumber: config.contactZalo 
+  });
 
   const handleCapture = (imageSrc: string) => {
     setCapturedImage(imageSrc);

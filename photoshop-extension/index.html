@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="title">MEMORIAL AI</div>
+      <div class="subtitle">Phục hồi · Chỉnh chủ thể · Tách nền</div>
+    </div>
+    <div id="connDot" class="dot" title="Chưa kết nối"></div>
+  </div>
+
+  <!-- KẾT NỐI -->
+  <div class="section">
+    <div class="section-head" id="settingsToggle">⚙️ Kết nối máy chủ Memorial <span id="settingsArrow">▸</span></div>
+    <div id="settingsBody" class="hidden">
+      <label class="lbl">Địa chỉ máy chủ Memorial</label>
+      <input id="serverUrl" type="text" placeholder="https://memorial.example.com" />
+      <label class="lbl">Mã truy cập (nếu máy chủ yêu cầu)</label>
+      <input id="accessToken" type="text" placeholder="PS_EXTENSION_TOKEN" />
+      <label class="lbl">Google Apps Script URL (tuỳ chọn)</label>
+      <input id="scriptUrl" type="text" placeholder="Để trống = dùng cấu hình của máy chủ" />
+      <button id="saveSettings" class="btn secondary">Lưu & kiểm tra kết nối</button>
+    </div>
+  </div>
+
+  <!-- PHIÊN -->
+  <div class="section">
+    <div id="noSession">
+      <p class="hint">Mở ảnh trong Photoshop, rồi tạo phiên để bắt đầu.</p>
+      <button id="createSession" class="btn primary">＋ Tạo phiên</button>
+    </div>
+    <div id="sessionBox" class="hidden">
+      <div class="row between">
+        <div>
+          <div class="sess-id">Phiên <span id="sessId"></span></div>
+          <div class="hint" id="sessDoc"></div>
+        </div>
+        <button id="cancelSession" class="btn link">Huỷ phiên</button>
+      </div>
+      <div class="layer-box" id="layerBox">Layer đang chọn: —</div>
+    </div>
+  </div>
+
+  <!-- TUỲ CHỌN AI -->
+  <div id="aiSection" class="section hidden">
+    <div class="tabs">
+      <button class="tab active" data-tab="restore">Phục hồi</button>
+      <button class="tab" data-tab="subject">Chủ thể</button>
+      <button class="tab" data-tab="beauty">Làm đẹp</button>
+      <button class="tab" data-tab="background">Nền</button>
+    </div>
+
+    <div class="tab-body" id="tab-restore">
+      <div class="row gap">
+        <div class="col">
+          <label class="lbl">Giới tính</label>
+          <select id="gender">
+            <option value="">—</option>
+            <option value="male">Nam</option>
+            <option value="female">Nữ</option>
+          </select>
+        </div>
+        <div class="col">
+          <label class="lbl">Độ tuổi</label>
+          <select id="age">
+            <option value="">—</option>
+            <option value="baby">Trẻ nhỏ</option>
+            <option value="child">Thiếu nhi</option>
+            <option value="young">Thanh niên</option>
+            <option value="middle">Trung niên</option>
+            <option value="old">Người già</option>
+          </select>
+        </div>
+      </div>
+      <div id="restoreSliders"></div>
+      <label class="check"><input type="checkbox" id="repairDamage" checked /> Sửa vết rách, xước, ố, gấp</label>
+    </div>
+
+    <div class="tab-body hidden" id="tab-subject">
+      <label class="check"><input type="checkbox" id="isolateMainSubject" checked /> Chỉ giữ người chính (bỏ người/vật khác)</label>
+      <label class="lbl">Chỉnh chủ thể bằng AI</label>
+      <label class="check"><input type="checkbox" class="tweak" value="hair_tidy" checked /> Tóc gọn gàng</label>
+      <label class="check"><input type="checkbox" class="tweak" value="clothes_neat" checked /> Áo phẳng, sạch</label>
+      <label class="check"><input type="checkbox" class="tweak" value="even_light" /> Ánh sáng đều</label>
+      <label class="check"><input type="checkbox" class="tweak" value="posture_upright" /> Vai cân, cổ áo ngay</label>
+      <label class="lbl">Trang phục</label>
+      <select id="clothing"><option value="">Giữ nguyên trang phục</option></select>
+      <label class="lbl">Yêu cầu thêm cho AI</label>
+      <textarea id="subjectPrompt" placeholder="VD: Bỏ chiếc mũ, xoá con dấu ở góc ảnh..."></textarea>
+    </div>
+
+    <div class="tab-body hidden" id="tab-beauty">
+      <div id="beautySliders"></div>
+      <div class="row gap">
+        <div class="col">
+          <label class="lbl">Màu môi</label>
+          <select id="lipstickColor"><option value="none">Không</option></select>
+        </div>
+        <div class="col">
+          <label class="lbl">Má hồng</label>
+          <select id="blushColor"><option value="none">Không</option></select>
+        </div>
+      </div>
+      <div id="colorSliders"></div>
+      <label class="lbl">Màu tóc</label>
+      <select id="hairColor"><option value="original">Màu gốc</option></select>
+    </div>
+
+    <div class="tab-body hidden" id="tab-background">
+      <label class="lbl">Kết quả trả về</label>
+      <select id="background">
+        <option value="transparent">Tách nền trong suốt (layer mới)</option>
+        <option value="original">Giữ nền gốc (chỉ phục hồi)</option>
+        <option value="white">Nền trắng</option>
+        <option value="blue">Nền xanh</option>
+        <option value="gray">Nền xám</option>
+        <option value="custom">Màu tuỳ chỉnh…</option>
+      </select>
+      <div id="customColorRow" class="hidden">
+        <label class="lbl">Mã màu (#RRGGBB)</label>
+        <input id="customBackgroundColor" type="text" value="#2792FF" />
+      </div>
+      <div id="keyOptions">
+        <label class="lbl">Màu phông tạm để AI tách nền</label>
+        <select id="keyColor">
+          <option value="auto">Tự động (tránh màu có trong ảnh)</option>
+          <option value="green">Xanh lá</option>
+          <option value="magenta">Hồng tím</option>
+          <option value="blue">Xanh dương</option>
+        </select>
+        <p class="hint">Áo/đồ vật trùng màu phông thì chọn màu khác.</p>
+        <div id="matteSliders"></div>
+      </div>
+    </div>
+
+    <label class="check"><input type="checkbox" id="hideSource" checked /> Ẩn layer gốc sau khi xử lý</label>
+    <button id="runAi" class="btn primary">✨ Chạy AI trên layer đang chọn</button>
+    <div id="runs"></div>
+  </div>
+
+  <!-- HOÀN THÀNH -->
+  <div id="finishSection" class="section hidden">
+    <div class="row gap">
+      <div class="col">
+        <label class="lbl">Khổ ảnh Memorial</label>
+        <select id="photoSize">
+          <option value="20x30">20x30 (ảnh thờ)</option>
+          <option value="3x4">3x4</option>
+          <option value="4x6">4x6</option>
+          <option value="5x5">5x5</option>
+        </select>
+      </div>
+      <div class="col">
+        <label class="lbl">Định dạng</label>
+        <select id="exportFormat">
+          <option value="jpg">JPG (nhẹ)</option>
+          <option value="png">PNG</option>
+        </select>
+      </div>
+    </div>
+    <button id="finish" class="btn finish">✔ Hoàn thành & đẩy ảnh lên Memorial</button>
+    <div id="resultBox" class="result hidden">
+      <div>Đã đẩy lên Memorial: <b id="resultId"></b></div>
+      <div class="hint" id="resultNote"></div>
+      <button id="openResult" class="btn secondary">Mở ảnh trên Memorial</button>
+    </div>
+  </div>
+
+  <div id="status" class="status"></div>
+
+  <script src="main.js"></script>
+</body>
+</html>

@@ -13,14 +13,17 @@
     "@google/genai": "^1.33.0",
     "cors": "^2.8.6",
     "express": "^5.2.1",
+    "firebase": "^12.6.0",
+    "jpeg-js": "^0.4.4",
+    "pngjs": "^7.0.0",
     "react": "^19.2.3",
-    "react-dom": "^19.2.3",
-    "firebase": "^12.6.0"
+    "react-dom": "^19.2.3"
   },
   "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/node": "^22.14.0",
+    "@types/pngjs": "^6.0.5",
     "@vitejs/plugin-react": "^5.0.0",
     "esbuild": "^0.28.1",
     "tsx": "^4.22.4",
