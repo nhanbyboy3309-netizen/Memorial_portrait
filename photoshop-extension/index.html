@@ -13,17 +13,20 @@
     <div id="connDot" class="dot" title="Chưa kết nối"></div>
   </div>
 
-  <!-- KẾT NỐI -->
-  <div class="section">
-    <div class="section-head" id="settingsToggle">⚙️ Kết nối máy chủ Memorial <span id="settingsArrow">▸</span></div>
-    <div id="settingsBody" class="hidden">
-      <label class="lbl">Địa chỉ máy chủ Memorial</label>
-      <input id="serverUrl" type="text" placeholder="https://memorial.example.com" />
-      <label class="lbl">Mã truy cập (nếu máy chủ yêu cầu)</label>
-      <input id="accessToken" type="text" placeholder="PS_EXTENSION_TOKEN" />
-      <label class="lbl">Google Apps Script URL (tuỳ chọn)</label>
-      <input id="scriptUrl" type="text" placeholder="Để trống = dùng cấu hình của máy chủ" />
-      <button id="saveSettings" class="btn secondary">Lưu & kiểm tra kết nối</button>
+  <!-- CÀI ĐẶT KẾT NỐI (quản trị) — chỉ mở từ menu ≡ của panel -->
+  <div id="adminBox" class="section hidden">
+    <div class="section-head">⚙️ Cài đặt kết nối (quản trị)</div>
+    <p class="hint">Extension đã có cấu hình cài sẵn. Chỉ đổi khi máy chủ Memorial chuyển địa chỉ.</p>
+    <label class="lbl">Địa chỉ máy chủ Memorial</label>
+    <input id="serverUrl" type="text" />
+    <label class="lbl">Mã truy cập</label>
+    <input id="accessToken" type="text" />
+    <label class="lbl">Google Apps Script URL</label>
+    <input id="scriptUrl" type="text" />
+    <button id="saveSettings" class="btn secondary">Lưu & kiểm tra kết nối</button>
+    <div class="row gap">
+      <button id="resetSettings" class="btn link">Dùng cấu hình cài sẵn</button>
+      <button id="closeSettings" class="btn link">Đóng</button>
     </div>
   </div>
 
@@ -55,29 +58,39 @@
     </div>
 
     <div class="tab-body" id="tab-restore">
-      <div class="row gap">
+      <div class="demo-box row gap">
         <div class="col">
-          <label class="lbl">Giới tính</label>
-          <select id="gender">
-            <option value="">—</option>
-            <option value="male">Nam</option>
-            <option value="female">Nữ</option>
-          </select>
+          <label class="lbl demo">Giới tính</label>
+          <div class="seg" id="genderSeg">
+            <button type="button" data-value="male">Nam</button>
+            <button type="button" data-value="female">Nữ</button>
+          </div>
+          <input type="hidden" id="gender" value="" />
         </div>
         <div class="col">
-          <label class="lbl">Độ tuổi</label>
+          <label class="lbl demo">Độ tuổi</label>
           <select id="age">
-            <option value="">—</option>
+            <option value="">Chọn...</option>
             <option value="baby">Trẻ nhỏ</option>
-            <option value="child">Thiếu nhi</option>
             <option value="young">Thanh niên</option>
             <option value="middle">Trung niên</option>
             <option value="old">Người già</option>
           </select>
         </div>
       </div>
-      <div id="restoreSliders"></div>
-      <label class="check"><input type="checkbox" id="repairDamage" checked /> Sửa vết rách, xước, ố, gấp</label>
+      <div id="restoreMain" class="card"></div>
+      <div class="row gap">
+        <div id="restoreColor" class="card col"></div>
+        <div id="restoreSharpen" class="card col"></div>
+      </div>
+      <div class="card">
+        <label class="lbl">🤖 Mô tả tùy chỉnh (AI Prompts)</label>
+        <textarea id="subjectPrompt" placeholder="VD: Làm tóc gọn gàng hơn, chỉnh cà vạt thẳng..."></textarea>
+      </div>
+      <div class="row gap">
+        <button type="button" id="restoreAuto" class="btn primary">Tự động (Full)</button>
+        <button type="button" id="restoreReset" class="btn secondary reset">Reset</button>
+      </div>
     </div>
 
     <div class="tab-body hidden" id="tab-subject">
@@ -89,8 +102,6 @@
       <label class="check"><input type="checkbox" class="tweak" value="posture_upright" /> Vai cân, cổ áo ngay</label>
       <label class="lbl">Trang phục</label>
       <select id="clothing"><option value="">Giữ nguyên trang phục</option></select>
-      <label class="lbl">Yêu cầu thêm cho AI</label>
-      <textarea id="subjectPrompt" placeholder="VD: Bỏ chiếc mũ, xoá con dấu ở góc ảnh..."></textarea>
     </div>
 
     <div class="tab-body hidden" id="tab-beauty">
@@ -123,6 +134,16 @@
       <div id="customColorRow" class="hidden">
         <label class="lbl">Mã màu (#RRGGBB)</label>
         <input id="customBackgroundColor" type="text" value="#2792FF" />
+      </div>
+      <div id="cutoutOptions">
+        <label class="lbl">Cách tách nền</label>
+        <div class="seg" id="cutoutSeg">
+          <button type="button" data-value="script">Script chuẩn</button>
+          <button type="button" data-value="ai">Tách nền bằng AI</button>
+        </div>
+        <input type="hidden" id="cutoutMethod" value="script" />
+        <p class="hint" id="cutoutHint"></p>
+        <button type="button" id="cutoutOnly" class="btn secondary">✂ Chỉ tách nền layer đang chọn (không chạy AI)</button>
       </div>
       <div id="keyOptions">
         <label class="lbl">Màu phông tạm để AI tách nền</label>
@@ -162,16 +183,20 @@
         </select>
       </div>
     </div>
+    <label class="check"><input type="checkbox" id="saveLocal" checked /> Lưu vào máy: ảnh + file PSD giữ nguyên layer</label>
+    <p class="hint">Ảnh xuất đúng khung và độ phân giải của tài liệu (giữ nguyên layout). Lưu cạnh file PSD gốc, thư mục <b>Memorial</b> (tài liệu chưa lưu: Pictures › Memorial AI).</p>
     <button id="finish" class="btn finish">✔ Hoàn thành & đẩy ảnh lên Memorial</button>
     <div id="resultBox" class="result hidden">
       <div>Đã đẩy lên Memorial: <b id="resultId"></b></div>
       <div class="hint" id="resultNote"></div>
       <button id="openResult" class="btn secondary">Mở ảnh trên Memorial</button>
+      <button id="openFolder" class="btn secondary hidden">Mở thư mục ảnh đã lưu</button>
     </div>
   </div>
 
   <div id="status" class="status"></div>
 
+  <script src="js/config.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

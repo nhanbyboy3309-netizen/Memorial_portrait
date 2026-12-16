@@ -362,22 +362,24 @@ function buildPrompt(o: PsAiOptions, keyHex: string | null, config: AppConfig, d
 - Replace the background with a flat, uniform studio colour ${hex}: no gradient, texture or noise; clean edge around hair and shoulders; no halo.`;
   }
 
+  const restoreSteps: string[] = [];
+  if (o.restorationIntensity > 0) restoreSteps.push(`Restoration ${o.restorationIntensity}/100: remove fading, yellowing, colour casts, film grain, scan noise, moiré and JPEG artifacts; recover tonal range and contrast.`);
+  if (o.repairDamage) restoreSteps.push("Repair physical damage: scratches, cracks, tears, creases/folds, dust, water and mould stains, missing or torn corners — reconstruct only what is missing, consistent with the surrounding detail.");
+  if (o.faceDetailIntensity > 0) restoreSteps.push(`Face detail ${o.faceDetailIntensity}/100: recover a sharp, natural, photographic face from blur (eyes, eyelids, lips, hairline) strictly within the existing geometry — no beautification beyond STEP 3, no new features, no "AI face".`);
+  if (o.colorizeIntensity > 0) restoreSteps.push(`Colorization ${o.colorizeIntensity}/100: ONLY if the source is grayscale/monochrome/sepia, colourise with natural, period-appropriate skin, hair and clothing colours; skip entirely if it is already in colour.`);
+  if (o.sharpenIntensity > 0) restoreSteps.push(`Sharpen ${o.sharpenIntensity}/100: skip if it would create halos or grainy artifacts on skin.`);
+
   return `ROLE: Professional AI photo restorer and retoucher working on one Photoshop layer of a memorial / keepsake portrait (ảnh thờ, ảnh kỷ niệm). Priority 1 (never violate): preserve the subject's identity exactly. Priority 2: restore and edit the subject well — do not under-apply the requested edits out of excess caution.
 
 ${deps.identityLock} If no person can be found, still restore the image and keep its main object as the subject.
 ${demographicHint}
 
 STEP 1 — RESTORE (judge the image's real condition first; the intensities are a CEILING, not a target):
-- Restoration ${o.restorationIntensity}/100: remove fading, yellowing, colour casts, film grain, scan noise, moiré and JPEG artifacts; recover tonal range and contrast.
-- ${o.repairDamage ? "Repair physical damage: scratches, cracks, tears, creases/folds, dust, water and mould stains, missing or torn corners — reconstruct only what is missing, consistent with the surrounding detail." : "Do not reconstruct torn or missing regions; only clean the image."}
-- Face detail ${o.faceDetailIntensity}/100: recover a sharp, natural, photographic face from blur (eyes, eyelids, lips, hairline) strictly within the existing geometry — no beautification beyond STEP 3, no new features, no "AI face".
-- Colorization ${o.colorizeIntensity}/100: ONLY if the source is grayscale/monochrome/sepia, colourise with natural, period-appropriate skin, hair and clothing colours; skip entirely if it is already in colour.
-- Sharpen ${o.sharpenIntensity}/100: skip if it would create halos or grainy artifacts on skin.
-- Already clean, modern image → skip restoration/colorization/sharpening.
+${restoreSteps.length ? restoreSteps.map(e => `- ${e}`).join("\n") + "\n- Already clean, modern image → skip restoration/colorization/sharpening." : "- Not requested: keep the layer's tones, colours and detail exactly as they are (no restoration, colorization or sharpening)."}
 
 STEP 2 — SUBJECT EDITS (cosmetic only, never the geometry of the face):
 ${subjectEdits.length ? subjectEdits.map(e => `- ${e}`).join("\n") : "- None. Keep the subject as restored."}
-${o.subjectPrompt?.trim() ? `- User request (perform ONLY if it does not violate the identity lock): "${o.subjectPrompt.trim()}"` : ""}
+${o.subjectPrompt?.trim() ? `- SPECIAL INSTRUCTIONS (user-provided) — perform ONLY if they do not violate the identity lock: "${o.subjectPrompt.trim()}"` : ""}
 
 STEP 3 — BEAUTY / MAKEUP (pixel-level colour and texture only; skip if the face is not clearly visible):
 ${beauty.length ? beauty.map(e => `- ${e}`).join("\n") : "- None."}

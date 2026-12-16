@@ -18,6 +18,26 @@ mkdir -p "$EXT"
 # Nội dung extension (chỉ những file Photoshop cần)
 cp -R "$HERE/CSXS" "$HERE/host" "$HERE/css" "$HERE/js" "$HERE/index.html" "$HERE/.debug" "$EXT/"
 
+# Cấu hình kết nối cài sẵn: biến môi trường (nếu có) ghi đè giá trị trong js/config.js
+#   MEMORIAL_SERVER_URL=https://... PS_EXTENSION_TOKEN=... MEMORIAL_SCRIPT_URL=... npm run package:ps
+node - "$EXT/js/config.js" <<'NODE'
+const fs = require('fs');
+const file = process.argv[2];
+const sandbox = { window: {} };
+new Function('window', fs.readFileSync(file, 'utf8'))(sandbox.window);
+const cfg = Object.assign({}, sandbox.window.MEMORIAL_CONFIG);
+const env = { serverUrl: 'MEMORIAL_SERVER_URL', accessToken: 'PS_EXTENSION_TOKEN', scriptUrl: 'MEMORIAL_SCRIPT_URL' };
+let changed = false;
+for (const [key, name] of Object.entries(env)) {
+  if (process.env[name]) { cfg[key] = process.env[name].trim(); changed = true; }
+}
+if (changed) {
+  fs.writeFileSync(file, '// Cấu hình kết nối cài sẵn (tạo khi đóng gói).\nwindow.MEMORIAL_CONFIG = ' + JSON.stringify(cfg, null, 2) + ';\n');
+}
+if (!cfg.serverUrl) console.warn('CẢNH BÁO: chưa có địa chỉ máy chủ Memorial (js/config.js hoặc MEMORIAL_SERVER_URL).');
+else console.log('Máy chủ Memorial cài sẵn: ' + cfg.serverUrl);
+NODE
+
 # Trình cài đặt + hướng dẫn
 to_crlf() { sed 's/\r$//; s/$/\r/' "$1" > "$2"; }
 for f in CAI-DAT-Windows.bat GO-CAI-DAT-Windows.bat TAO-FILE-ZXP-Windows.bat; do

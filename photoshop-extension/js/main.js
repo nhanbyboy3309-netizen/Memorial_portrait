@@ -19,7 +19,7 @@ const pathLib = nodeRequire ? nodeRequire('path') : null;
 const NodeBuffer = nodeRequire ? nodeRequire('buffer').Buffer : null;
 
 const MAX_AI_EDGE = 2048;      // long edge of the layer image sent to the AI
-const MAX_EXPORT_EDGE = 3600;  // long edge of the finished photo pushed to Memorial
+const MAX_UPLOAD_BYTES = 36 * 1024 * 1024; // server JSON limit is 50 MB (base64 adds 33%)
 const POLL_MS = 1500;          // how often the panel re-reads the selected layer
 
 const $ = (id) => document.getElementById(id);
@@ -37,20 +37,27 @@ const store = {
   },
 };
 
-let settings = store.get('settings', { serverUrl: '', accessToken: '', scriptUrl: '' });
+// Connection settings are built into the extension (js/config.js); users never type them.
+// An admin can override them on one machine from the panel's flyout menu (stored as connOverride).
+const BUILT_IN = Object.assign({ serverUrl: '', accessToken: '', scriptUrl: '' }, window.MEMORIAL_CONFIG || {});
+function effectiveSettings() {
+  const override = store.get('connOverride', null);
+  return override ? Object.assign({}, BUILT_IN, override) : Object.assign({}, BUILT_IN);
+}
+let settings = effectiveSettings();
+let connected = false;
 let session = null;   // { id, docId, docName, runs: [{ n, layerId, layerName, source, at }] }
 let psState = { hasDoc: false }; // last result of mem_getState()
 let busy = false;
 let lastResultUrl = '';
+let lastSavedFolder = '';
 
 // ---------------- UI: sliders & options ----------------
 const SLIDERS = {
-  restoreSliders: [
-    { id: 'restorationIntensity', label: 'Phục hồi (phai màu, nhiễu)', value: 60 },
-    { id: 'faceDetailIntensity', label: 'Chi tiết khuôn mặt', value: 50 },
-    { id: 'colorizeIntensity', label: 'Tô màu (ảnh đen trắng)', value: 0 },
-    { id: 'sharpenIntensity', label: 'Làm nét', value: 30 },
-  ],
+  // Same controls as the "Cũ" tab of the Memorial editor (components/EditorRestorationTab.tsx).
+  restoreMain: [{ id: 'restorationIntensity', label: '✨ Phục hồi', value: 0, badge: 'blue' }],
+  restoreColor: [{ id: 'colorizeIntensity', label: '🎨 Tô màu', value: 0, badge: 'purple' }],
+  restoreSharpen: [{ id: 'sharpenIntensity', label: '🔪 Làm nét', value: 0, badge: 'teal' }],
   beautySliders: [
     { id: 'smoothSkin', label: 'Làm mịn da', value: 0 },
     { id: 'blemishIntensity', label: 'Làm sạch mụn / vết ố', value: 0 },
@@ -80,7 +87,7 @@ function buildSliders() {
       const wrap = document.createElement('div');
       wrap.className = 'slider';
       wrap.innerHTML =
-        `<div class="slider-head"><span>${s.label}</span><b id="${s.id}-val">${value}${s.unit || '%'}</b></div>` +
+        `<div class="slider-head"><span>${s.label}</span><b id="${s.id}-val"${s.badge ? ` class="badge ${s.badge}"` : ''}>${value}${s.unit || '%'}</b></div>` +
         `<input type="range" id="${s.id}" min="0" max="${s.max || 100}" step="${s.step || 10}" value="${value}" />`;
       container.appendChild(wrap);
       const input = wrap.querySelector('input');
@@ -99,10 +106,9 @@ function collectOptions() {
   document.querySelectorAll('.tweak').forEach((el) => { if (el.checked) tweaks.push(el.value); });
   return {
     restorationIntensity: sliderValue('restorationIntensity'),
-    faceDetailIntensity: sliderValue('faceDetailIntensity'),
     colorizeIntensity: sliderValue('colorizeIntensity'),
     sharpenIntensity: sliderValue('sharpenIntensity'),
-    repairDamage: $('repairDamage').checked,
+    repairDamage: sliderValue('restorationIntensity') > 0,
     gender: $('gender').value || undefined,
     age: $('age').value || undefined,
     isolateMainSubject: $('isolateMainSubject').checked,
@@ -136,7 +142,7 @@ function collectMatte() {
 
 function saveOptions() {
   const o = collectOptions();
-  Object.assign(o, collectMatte(), { keyColor: $('keyColor').value, hideSource: $('hideSource').checked });
+  Object.assign(o, collectMatte(), { keyColor: $('keyColor').value, hideSource: $('hideSource').checked, cutoutMethod: cutoutMethod() });
   store.set('options', o);
 }
 
@@ -144,19 +150,61 @@ function restoreOptions() {
   const o = store.get('options', null);
   if (!o) return;
   ['gender', 'age', 'background', 'keyColor'].forEach((id) => { if (o[id] !== undefined) $(id).value = o[id] || ''; });
-  ['repairDamage', 'isolateMainSubject', 'hideSource'].forEach((id) => { if (typeof o[id] === 'boolean') $(id).checked = o[id]; });
+  ['isolateMainSubject', 'hideSource'].forEach((id) => { if (typeof o[id] === 'boolean') $(id).checked = o[id]; });
   if (Array.isArray(o.subjectTweaks)) {
     document.querySelectorAll('.tweak').forEach((el) => { el.checked = o.subjectTweaks.includes(el.value); });
   }
   if (o.subjectPrompt) $('subjectPrompt').value = o.subjectPrompt;
+  setGender(o.gender || '');
+  if (o.cutoutMethod) setCutoutMethod(o.cutoutMethod);
   if (o.customBackgroundColor) $('customBackgroundColor').value = o.customBackgroundColor;
+  updateBackgroundUi();
+}
+
+function setGender(value) {
+  $('gender').value = value || '';
+  document.querySelectorAll('#genderSeg button').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-value') === value);
+  });
+}
+
+function setSlider(id, value) {
+  $(id).value = String(value);
+  $(`${id}-val`).textContent = `${value}%`;
+}
+
+// "Tự động (Full)" / "Reset" — same presets as the Memorial editor.
+function setRestorePreset(restore, colorize, sharpen) {
+  setSlider('restorationIntensity', restore);
+  setSlider('colorizeIntensity', colorize);
+  setSlider('sharpenIntensity', sharpen);
+  saveOptions();
+}
+
+const CUTOUT_HINTS = {
+  script: 'Photoshop tự tách chủ thể (Select Subject) và tạo layer mask — sửa viền tiếp bằng mask. AI chỉ phục hồi/chỉnh ảnh.',
+  ai: 'AI đặt chủ thể lên phông màu, máy chủ Memorial xoá phông thành trong suốt.',
+};
+
+function cutoutMethod() { return $('cutoutMethod').value === 'ai' ? 'ai' : 'script'; }
+
+function setCutoutMethod(value) {
+  const v = value === 'ai' ? 'ai' : 'script';
+  $('cutoutMethod').value = v;
+  document.querySelectorAll('#cutoutSeg button').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-value') === v);
+  });
+  $('cutoutHint').textContent = CUTOUT_HINTS[v];
   updateBackgroundUi();
 }
 
 function updateBackgroundUi() {
   const bg = $('background').value;
+  const transparent = bg === 'transparent';
   $('customColorRow').classList.toggle('hidden', bg !== 'custom');
-  $('keyOptions').classList.toggle('hidden', bg !== 'transparent');
+  $('cutoutOptions').classList.toggle('hidden', !transparent);
+  $('cutoutOnly').classList.toggle('hidden', !transparent || cutoutMethod() !== 'script');
+  $('keyOptions').classList.toggle('hidden', !transparent || cutoutMethod() !== 'ai');
 }
 
 function fillSelect(id, items, keepFirst, toOption) {
@@ -184,7 +232,7 @@ function setStatus(text, isError) {
 
 function setBusy(value, text) {
   busy = value;
-  ['createSession', 'runAi', 'finish', 'saveSettings'].forEach((id) => { $(id).disabled = value; });
+  ['createSession', 'runAi', 'cutoutOnly', 'finish', 'saveSettings'].forEach((id) => { $(id).disabled = value; });
   if (text !== undefined) setStatus(text);
   if (!value) refreshUi();
 }
@@ -192,7 +240,7 @@ function setBusy(value, text) {
 // ---------------- server ----------------
 function serverBase() {
   const base = (settings.serverUrl || '').trim().replace(/\/+$/, '');
-  if (!base) throw new Error('Chưa nhập địa chỉ máy chủ Memorial (mục Kết nối).');
+  if (!base) throw new Error('Extension chưa được cài địa chỉ máy chủ Memorial (js/config.js).');
   return base;
 }
 
@@ -221,8 +269,24 @@ async function loadServerOptions() {
   fillSelect('lipstickColor', (data.lipstickOptions || []).filter((x) => x.id !== 'none'), true, (x) => [x.id, x.label]);
   fillSelect('blushColor', (data.blushOptions || []).filter((x) => x.id !== 'none'), true, (x) => [x.id, x.label]);
   fillSelect('hairColor', (data.hairColorOptions || []).filter((x) => x.id !== 'original'), true, (x) => [x.id, x.label]);
+  connected = true;
   $('connDot').className = 'dot ok';
-  $('connDot').title = `Đã kết nối (${data.source === 'cloud' ? 'cấu hình Memorial' : 'cấu hình mặc định'})`;
+  $('connDot').title = `Đã kết nối Memorial (${data.source === 'cloud' ? 'cấu hình Memorial' : 'cấu hình mặc định'})`;
+}
+
+// Connects (or reconnects) to the built-in server. Returns true when connected.
+async function connect(quiet) {
+  try {
+    await loadServerOptions();
+    if (!quiet) setStatus('Đã kết nối máy chủ Memorial.');
+    return true;
+  } catch (e) {
+    connected = false;
+    $('connDot').className = 'dot err';
+    $('connDot').title = 'Chưa kết nối được máy chủ Memorial';
+    setStatus('Không kết nối được máy chủ Memorial: ' + e.message, true);
+    return false;
+  }
 }
 
 // ---------------- Photoshop (ExtendScript bridge) ----------------
@@ -272,28 +336,65 @@ async function sessionDocOpen() {
 }
 
 // ---------------- actions ----------------
+// ---- admin connection settings (flyout menu only) ----
+function openAdmin() {
+  $('serverUrl').value = settings.serverUrl || '';
+  $('accessToken').value = settings.accessToken || '';
+  $('scriptUrl').value = settings.scriptUrl || '';
+  $('adminBox').classList.remove('hidden');
+  window.scrollTo(0, 0);
+}
+
+function closeAdmin() { $('adminBox').classList.add('hidden'); }
+
 async function onSaveSettings() {
-  settings = {
+  store.set('connOverride', {
     serverUrl: $('serverUrl').value.trim(),
     accessToken: $('accessToken').value.trim(),
     scriptUrl: $('scriptUrl').value.trim(),
-  };
-  store.set('settings', settings);
+  });
+  settings = effectiveSettings();
   setBusy(true, 'Đang kiểm tra kết nối...');
   try {
-    await loadServerOptions();
-    setStatus('Đã kết nối máy chủ Memorial.');
-  } catch (e) {
-    $('connDot').className = 'dot err';
-    setStatus('Không kết nối được: ' + e.message, true);
+    if (await connect(false)) closeAdmin();
   } finally {
     setBusy(false);
   }
 }
 
+async function onResetSettings() {
+  store.set('connOverride', null);
+  settings = effectiveSettings();
+  openAdmin();
+  setBusy(true, 'Đang kiểm tra kết nối...');
+  try {
+    if (await connect(false)) closeAdmin();
+  } finally {
+    setBusy(false);
+  }
+}
+
+function setupFlyoutMenu() {
+  const cep = window.__adobe_cep__;
+  if (!cep || !cep.invokeSync) return;
+  try {
+    cep.invokeSync('setPanelFlyoutMenu',
+      '<Menu><MenuItem Id="reconnect" Label="Kết nối lại máy chủ Memorial"/>'
+      + '<MenuItem Id="admin" Label="Cài đặt kết nối (quản trị)..."/></Menu>');
+    cep.addEventListener('com.adobe.csxs.events.flyoutMenuClicked', (event) => {
+      let data = event && event.data;
+      if (typeof data === 'string') { try { data = JSON.parse(data); } catch (e) { data = { menuId: data }; } }
+      const id = data && (data.menuId || data.menuName);
+      if (id === 'admin') openAdmin();
+      else if (id === 'reconnect') connect(false);
+    });
+  } catch (e) { /* flyout menu unsupported */ }
+}
+
 async function onCreateSession() {
   const state = await refreshState();
   if (!state.hasDoc) return setStatus('Hãy mở ảnh trong Photoshop trước khi tạo phiên.', true);
+  if (!connected && !(await connect(true))) return;
   setBusy(true, 'Đang tạo phiên...');
   try {
     const data = await api('/api/ps/sessions', { documentName: state.docName, width: state.width, height: state.height });
@@ -327,6 +428,9 @@ async function onRunAi() {
     return setStatus('Mã màu nền phải có dạng #RRGGBB.', true);
   }
   saveOptions();
+  // "Script chuẩn": the AI keeps the original background, Photoshop cuts the subject out afterwards.
+  const scriptCutout = options.background === 'transparent' && cutoutMethod() === 'script';
+  if (scriptCutout) options.background = 'original';
   const layer = sel.layer;
   setBusy(true, `Đang xuất layer "${layer.name}"...`);
   try {
@@ -345,17 +449,47 @@ async function onRunAi() {
     const isPng = result.image.startsWith('data:image/png');
     const outPath = tempPath(`result_${Date.now()}.${isPng ? 'png' : 'jpg'}`);
     fs.writeFileSync(outPath, NodeBuffer.from(result.image.slice(result.image.indexOf(',') + 1), 'base64'));
-    const label = `Memorial AI #${result.run}${result.transparent ? ' (tách nền)' : ''}`;
-    const placed = await evalHost('mem_placeResult', {
+    const label = `Memorial AI #${result.run}${result.transparent || scriptCutout ? ' (tách nền)' : ''}`;
+    let placed = await evalHost('mem_placeResult', {
       docId: session.docId, layerId: layer.id, path: outPath, label,
       left: layer.left, top: layer.top, right: layer.right, bottom: layer.bottom,
       hideSource: $('hideSource').checked,
     });
+    let cutoutError = '';
+    if (scriptCutout) {
+      setStatus('Photoshop đang tách nền (Select Subject)...');
+      try {
+        placed = await evalHost('mem_cutoutLayer', { docId: session.docId, layerId: placed.id, historyLabel: 'Memorial: tách nền' });
+      } catch (e) { cutoutError = e.message; }
+    }
     session.runs.push({ n: result.run, layerId: placed.id, layerName: placed.name, source: layer.name, at: Date.now() });
     store.set('session', session);
-    setStatus(`Xong: đã thêm layer "${placed.name}". Chỉnh tiếp trong Photoshop, xong thì bấm "Hoàn thành".`);
+    if (cutoutError) setStatus(`Đã thêm layer "${placed.name}" nhưng chưa tách được nền: ${cutoutError}`, true);
+    else setStatus(`Xong: đã thêm layer "${placed.name}". Chỉnh tiếp trong Photoshop, xong thì bấm "Hoàn thành".`);
   } catch (e) {
     setStatus('Lỗi: ' + e.message, true);
+  } finally {
+    setBusy(false);
+  }
+}
+
+// "Script chuẩn" without AI: copy the selected layer and cut its subject out in Photoshop.
+async function onCutoutOnly() {
+  if (!session) return;
+  await refreshState();
+  const sel = selectedLayer();
+  if (sel.error) return setStatus(sel.error, true);
+  saveOptions();
+  setBusy(true, `Photoshop đang tách nền layer "${sel.layer.name}"...`);
+  try {
+    const done = await evalHost('mem_cutoutLayer', {
+      docId: session.docId, layerId: sel.layer.id, duplicate: true,
+      label: `${sel.layer.name} (tách nền)`, hideSource: $('hideSource').checked,
+      historyLabel: 'Memorial: tách nền',
+    });
+    setStatus(`Xong: đã tạo layer "${done.name}" (có layer mask, sửa viền tiếp bằng mask).`);
+  } catch (e) {
+    setStatus('Lỗi tách nền: ' + e.message, true);
   } finally {
     setBusy(false);
   }
@@ -368,7 +502,11 @@ async function onFinish() {
   setBusy(true, 'Đang xuất ảnh hoàn chỉnh...');
   try {
     const outPath = tempPath(`final.${format}`);
-    await evalHost('mem_exportDocument', { docId: session.docId, path: outPath, format, maxEdge: MAX_EXPORT_EDGE });
+    // Full document, exact canvas and resolution: the layout stays exactly as designed in Photoshop.
+    const exported = await evalHost('mem_exportDocument', { docId: session.docId, path: outPath, format, maxEdge: 0 });
+    if (fs.statSync(outPath).size > MAX_UPLOAD_BYTES) {
+      throw new Error(`Ảnh ${exported.width}×${exported.height}px quá nặng để tải lên${format === 'png' ? ' — chọn định dạng JPG' : ''}.`);
+    }
     setStatus('Đang đẩy ảnh lên Memorial...');
     const result = await api(`/api/ps/sessions/${session.id}/complete`, {
       dataUrl: readDataUrl(outPath, format === 'png' ? 'image/png' : 'image/jpeg'),
@@ -376,11 +514,25 @@ async function onFinish() {
       googleScriptUrl: settings.scriptUrl || undefined,
     });
     lastResultUrl = serverBase() + result.viewerPath;
+    let savedNote = '';
+    lastSavedFolder = '';
+    if ($('saveLocal').checked) {
+      setStatus('Đang lưu ảnh và file PSD vào máy...');
+      try {
+        const folder = saveLocalCopies(result.id, outPath, format, exported.folder);
+        await evalHost('mem_savePsdCopy', { docId: session.docId, path: pathLib.join(folder, `${result.id}.psd`) });
+        lastSavedFolder = folder;
+        savedNote = `\nĐã lưu ${result.id}.${format} + ${result.id}.psd vào: ${folder}`;
+      } catch (e) {
+        savedNote = `\nChưa lưu được vào máy: ${e.message}`;
+      }
+    }
+    $('openFolder').classList.toggle('hidden', !lastSavedFolder);
     $('resultId').textContent = result.id;
     $('resultNote').textContent = (result.savedToCloud
       ? 'Đã lưu lên Memorial (Google Drive) và máy chủ.'
       : `Đã lưu trên máy chủ Memorial; chưa lưu được lên Google Drive${result.cloudError ? ` (${result.cloudError})` : ''}.`) +
-      `\n${lastResultUrl}`;
+      `\n${lastResultUrl}` + savedNote;
     $('resultBox').classList.remove('hidden');
     setStatus(`Hoàn thành phiên ${session.id} → mã ảnh ${result.id}.`);
     session = null;
@@ -390,6 +542,24 @@ async function onFinish() {
   } finally {
     setBusy(false);
   }
+}
+
+// Copies the exported image next to the source PSD (folder "Memorial"), or to Pictures/Memorial AI
+// for an unsaved document. Returns the folder.
+function saveLocalCopies(id, exportedPath, format, docFolder) {
+  const folder = docFolder
+    ? pathLib.join(docFolder, 'Memorial')
+    : pathLib.join(os.homedir(), 'Pictures', 'Memorial AI');
+  fs.mkdirSync(folder, { recursive: true });
+  fs.copyFileSync(exportedPath, pathLib.join(folder, `${id}.${format}`));
+  return folder;
+}
+
+function openFolder() {
+  if (!lastSavedFolder || !nodeRequire) return;
+  const cp = nodeRequire('child_process');
+  const cmd = os.platform() === 'win32' ? 'explorer' : 'open';
+  cp.spawn(cmd, [lastSavedFolder], { detached: true, stdio: 'ignore' }).unref();
 }
 
 function openResult() {
@@ -417,6 +587,7 @@ function refreshUi() {
       ? sel.error
       : `Layer đang chọn: ${sel.layer.name}${sel.layer.isGroup ? ' (nhóm)' : ''} (${sel.layer.right - sel.layer.left}×${sel.layer.bottom - sel.layer.top}px)`;
     $('runAi').disabled = busy || !!sel.error;
+    $('cutoutOnly').disabled = busy || !!sel.error;
     $('finish').disabled = busy;
 
     const runs = $('runs');
@@ -448,31 +619,36 @@ async function poll() {
 async function init() {
   buildSliders();
   restoreOptions();
+  setCutoutMethod(store.get('options', {}).cutoutMethod || 'script');
+  setGender(store.get('options', {}).gender || '');
 
-  $('serverUrl').value = settings.serverUrl || '';
-  $('accessToken').value = settings.accessToken || '';
-  $('scriptUrl').value = settings.scriptUrl || '';
-  if (!settings.serverUrl) {
-    $('settingsBody').classList.remove('hidden');
-    $('settingsArrow').textContent = '▾';
-  }
-
-  $('settingsToggle').addEventListener('click', () => {
-    const body = $('settingsBody');
-    body.classList.toggle('hidden');
-    $('settingsArrow').textContent = body.classList.contains('hidden') ? '▸' : '▾';
-  });
+  setupFlyoutMenu();
   $('saveSettings').addEventListener('click', onSaveSettings);
+  $('resetSettings').addEventListener('click', onResetSettings);
+  $('closeSettings').addEventListener('click', closeAdmin);
   $('createSession').addEventListener('click', onCreateSession);
   $('cancelSession').addEventListener('click', onCancelSession);
   $('runAi').addEventListener('click', onRunAi);
+  $('cutoutOnly').addEventListener('click', onCutoutOnly);
+  document.querySelectorAll('#cutoutSeg button').forEach((b) => b.addEventListener('click', () => {
+    setCutoutMethod(b.getAttribute('data-value'));
+    saveOptions();
+  }));
   $('finish').addEventListener('click', onFinish);
   $('openResult').addEventListener('click', openResult);
+  $('openFolder').addEventListener('click', openFolder);
   $('background').addEventListener('change', () => { updateBackgroundUi(); saveOptions(); });
-  ['gender', 'age', 'clothing', 'lipstickColor', 'blushColor', 'hairColor', 'keyColor', 'hideSource',
-    'repairDamage', 'isolateMainSubject', 'subjectPrompt', 'customBackgroundColor']
+  ['age', 'clothing', 'lipstickColor', 'blushColor', 'hairColor', 'keyColor', 'hideSource',
+    'isolateMainSubject', 'subjectPrompt', 'customBackgroundColor']
     .forEach((id) => $(id).addEventListener('change', saveOptions));
   document.querySelectorAll('.tweak').forEach((el) => el.addEventListener('change', saveOptions));
+  document.querySelectorAll('#genderSeg button').forEach((b) => b.addEventListener('click', () => {
+    const v = b.getAttribute('data-value');
+    setGender($('gender').value === v ? '' : v);
+    saveOptions();
+  }));
+  $('restoreAuto').addEventListener('click', () => setRestorePreset(30, 20, 20));
+  $('restoreReset').addEventListener('click', () => setRestorePreset(0, 0, 0));
 
   document.querySelectorAll('.tab').forEach((tab) => {
     tab.addEventListener('click', () => {
@@ -489,10 +665,7 @@ async function init() {
   session = store.get('session', null);
   if (session && !(await sessionDocOpen())) { session = null; store.set('session', null); }
 
-  if (settings.serverUrl) loadServerOptions().catch((e) => {
-    $('connDot').className = 'dot err';
-    setStatus('Chưa kết nối được máy chủ Memorial: ' + e.message, true);
-  });
+  connect(true);
   refreshUi();
   poll();
 }

@@ -12,7 +12,7 @@ chạy (thư mục gốc repo, có `GEMINI_API_KEY`).
 
 ### Cách nhanh: gói cài đặt `.zip` (khuyên dùng)
 
-Tải **[`release/MemorialAI-Photoshop-v1.0.0.zip`](../release/MemorialAI-Photoshop-v1.0.0.zip)**, giải nén, tắt Photoshop rồi:
+Tải **[`release/MemorialAI-Photoshop-v1.1.0.zip`](../release/MemorialAI-Photoshop-v1.1.0.zip)**, giải nén, tắt Photoshop rồi:
 
 - **Windows**: nhấp đúp `CAI-DAT-Windows.bat`
 - **macOS**: nhấp đúp `CAI-DAT-macOS.command` (lần đầu: chuột phải › *Open* nếu macOS chặn)
@@ -58,26 +58,36 @@ Gỡ lỗi: khi panel đang mở, vào `http://localhost:8088` bằng Chrome (c�
 
 ## Sử dụng
 
-1. **Kết nối**: nhập địa chỉ máy chủ Memorial (VD `https://memorial.example.com`), mã truy cập
-   nếu máy chủ đặt `PS_EXTENSION_TOKEN`, rồi bấm *Lưu & kiểm tra kết nối*. Danh sách trang phục,
-   màu môi, má hồng, màu tóc được lấy từ cấu hình Memorial (Admin).
+1. **Kết nối**: không cần nhập gì — địa chỉ máy chủ, mã truy cập và Apps Script URL được cài sẵn
+   trong `js/config.js` (sửa file này rồi `npm run package:ps` để đóng gói lại). Chấm tròn góc phải
+   xanh = đã kết nối. Quản trị viên có thể đổi tạm trên một máy qua menu **≡** của panel ›
+   *Cài đặt kết nối (quản trị)*.
 2. Mở ảnh cần phục hồi → bấm **＋ Tạo phiên**. Phiên gắn với tài liệu đang mở (ảnh Grayscale
    sẽ được chuyển sang RGB để AI có thể tô màu).
 3. Chọn **một** layer trong bảng Layers. AI **chỉ xử lý layer này** (các layer khác không bị đụng tới).
 4. Chọn tuỳ chọn AI (giống trình chỉnh sửa Memorial):
-   - **Phục hồi**: mức phục hồi, chi tiết khuôn mặt, tô màu, làm nét, sửa vết rách/xước/ố; giới tính, độ tuổi.
-   - **Chủ thể**: chỉ giữ người chính, tóc gọn, áo phẳng, ánh sáng đều, vai cân; thay trang phục; yêu cầu thêm.
+   - **Phục hồi** (giống tab *Cũ* của Memorial): giới tính, độ tuổi, Phục hồi, Tô màu, Làm nét,
+     *Mô tả tùy chỉnh (AI Prompts)*; nút *Tự động (Full)* (30/20/20) và *Reset*.
+   - **Chủ thể**: chỉ giữ người chính, tóc gọn, áo phẳng, ánh sáng đều, vai cân; thay trang phục.
    - **Làm đẹp**: làm mịn da, làm sạch mụn, chân mày, lông mi, tạo khối, màu môi, má hồng, màu tóc.
    - **Nền**: *Tách nền trong suốt* (mặc định) hoặc giữ nền gốc / nền trắng / xanh / xám / màu tuỳ chỉnh.
-     Khi tách nền có thể chọn màu phông tạm và tinh chỉnh viền (độ nhạy, độ mềm, khử ám màu, thu viền, làm mờ viền).
+     Khi tách nền, chọn **Cách tách nền**:
+     - **Script chuẩn**: AI chỉ phục hồi/chỉnh ảnh (giữ nền gốc), sau đó Photoshop tự tách chủ thể
+       (*Select Subject*) và tạo **layer mask** để sửa viền tiếp. Có thêm nút
+       *Chỉ tách nền layer đang chọn (không chạy AI)*: nhân bản layer rồi tách nền bằng Photoshop.
+     - **Tách nền bằng AI**: AI đặt chủ thể lên phông màu, máy chủ xoá phông thành trong suốt; chỉnh được
+       màu phông tạm và viền (độ nhạy, độ mềm, khử ám màu, thu viền, làm mờ viền).
 5. Bấm **✨ Chạy AI trên layer đang chọn**. Kết quả được thêm thành layer
    `Memorial AI #N (tách nền)` ngay trên layer gốc, căn đúng vị trí; layer gốc được ẩn
    (bỏ chọn *Ẩn layer gốc* nếu muốn giữ). Mỗi lần chạy là một bước Undo. Có thể chạy nhiều lần.
 6. Chỉnh tiếp trong Photoshop (thêm nền, khung, chữ...).
 7. Chọn khổ ảnh Memorial (20x30, 3x4, 4x6, 5x5) và định dạng → bấm
    **✔ Hoàn thành & đẩy ảnh lên Memorial**. Extension xuất ảnh đang hiển thị của tài liệu
-   (cạnh dài tối đa 3600px), lưu lên Google Drive qua Apps Script và máy chủ Memorial,
-   hiện **mã ảnh** và nút *Mở ảnh trên Memorial* (trang xem/in/QR của ảnh).
+   **giữ nguyên layout** (đúng khung, kích thước pixel và độ phân giải của tài liệu, không thu nhỏ),
+   lưu lên Google Drive qua Apps Script và máy chủ Memorial, hiện **mã ảnh** và nút
+   *Mở ảnh trên Memorial* (trang xem/in/QR của ảnh).
+   Nếu bật *Lưu vào máy*, extension lưu thêm `<mã ảnh>.jpg|png` và `<mã ảnh>.psd` (giữ nguyên mọi layer)
+   vào thư mục `Memorial` cạnh file PSD gốc (tài liệu chưa lưu: `Pictures/Memorial AI`).
 
 ## Cách hoạt động
 

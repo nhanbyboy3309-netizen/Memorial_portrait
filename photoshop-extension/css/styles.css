@@ -54,3 +54,17 @@ textarea { height: 56px; }
 .result { margin-top: 8px; padding: 8px; border-radius: 4px; background: rgba(45, 157, 120, 0.2); }
 .status { min-height: 16px; font-size: 10px; opacity: 0.9; white-space: pre-wrap; }
 .status.error { color: #ff7b72; }
+
+/* Tab "Phục hồi" — giống tab "Cũ" của trình chỉnh sửa Memorial */
+.demo-box { background: rgba(255, 140, 50, 0.08); border: 1px solid rgba(255, 140, 50, 0.25); border-radius: 8px; padding: 6px 8px 8px; }
+.lbl.demo { color: #f0883e; }
+.seg { display: flex; background: rgba(0, 0, 0, 0.25); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 5px; padding: 2px; }
+.seg button { flex: 1; background: none; border: none; color: #9aa4b2; font-weight: bold; font-size: 10px; padding: 4px 0; border-radius: 4px; cursor: pointer; }
+.seg button.active { background: #2680eb; color: #fff; }
+.card { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 8px; padding: 4px 8px 8px; margin-top: 6px; }
+.card .slider { margin-top: 2px; }
+.slider-head b.badge { color: #fff; padding: 0 4px; border-radius: 3px; }
+.badge.blue { background: #2680eb; }
+.badge.purple { background: #8957e5; }
+.badge.teal { background: #138a7a; }
+.btn.reset { width: auto; padding: 7px 14px; }

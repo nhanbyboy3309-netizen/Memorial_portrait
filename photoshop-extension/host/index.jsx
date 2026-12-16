@@ -227,6 +227,79 @@ function mem_placeResult(a) {
     });
 }
 
+// "Script chuẩn" background removal: Photoshop's own Select Subject on the layer, then a layer
+// mask from the selection (editable afterwards). a.duplicate: work on a copy of the layer named
+// a.label (and hide the original if a.hideSource); otherwise mask the layer itself.
+var mem__cutArgs = null, mem__cutResult = null, mem__cutError = null;
+function mem__cutInner() {
+    try {
+        var a = mem__cutArgs;
+        var doc = app.activeDocument;
+        var layer = mem__selectLayer(a.layerId);
+        if (layer.typename === 'LayerSet') throw new Error('Hãy chọn một layer ảnh (không phải nhóm layer).');
+        if (a.duplicate) {
+            var source = layer;
+            layer = source.duplicate(source, ElementPlacement.PLACEBEFORE);
+            doc.activeLayer = layer;
+            layer.name = a.label;
+            if (a.hideSource) source.visible = false;
+        } else if (layer.isBackgroundLayer) {
+            layer.isBackgroundLayer = false;
+        }
+        layer.visible = true;
+
+        // A layer can hold only one user mask: apply an existing one first (keeps the same look).
+        var ref = new ActionReference();
+        ref.putProperty(mem__s('property'), mem__s('hasUserMask'));
+        ref.putIdentifier(mem__c('Lyr '), mem__activeLayerId());
+        if (executeActionGet(ref).getBoolean(mem__s('hasUserMask'))) {
+            var mr = new ActionReference();
+            mr.putEnumerated(mem__c('Chnl'), mem__c('Chnl'), mem__c('Msk '));
+            var md = new ActionDescriptor();
+            md.putReference(mem__c('null'), mr);
+            md.putBoolean(mem__c('Aply'), true);
+            try { executeAction(mem__c('Dlt '), md, DialogModes.NO); } catch (e1) {
+                throw new Error('Layer đã có mask và không áp dụng được (Smart Object?). Hãy Rasterize hoặc xoá mask rồi thử lại.');
+            }
+        }
+
+        doc.selection.deselect();
+        var sd = new ActionDescriptor();
+        sd.putBoolean(mem__s('sampleAllLayers'), false);
+        try { executeAction(mem__s('autoCutout'), sd, DialogModes.NO); } catch (e2) {
+            throw new Error('Photoshop không chạy được "Select Subject": ' + (e2.message || e2));
+        }
+        var hasSelection = true;
+        try { doc.selection.bounds; } catch (e3) { hasSelection = false; }
+        if (!hasSelection) throw new Error('Photoshop không tìm thấy chủ thể trên layer này.');
+
+        var nd = new ActionDescriptor();
+        nd.putClass(mem__c('Nw  '), mem__c('Chnl'));
+        var cr = new ActionReference();
+        cr.putEnumerated(mem__c('Chnl'), mem__c('Chnl'), mem__c('Msk '));
+        nd.putReference(mem__c('At  '), cr);
+        nd.putEnumerated(mem__c('Usng'), mem__c('UsrM'), mem__c('RvlS'));
+        executeAction(mem__c('Mk  '), nd, DialogModes.NO);
+        doc.selection.deselect();
+        mem__cutResult = { id: mem__activeLayerId(), name: layer.name };
+    } catch (e) {
+        mem__cutError = e;
+    }
+}
+
+function mem_cutoutLayer(a) {
+    return mem__run(function () {
+        var doc = mem__selectDoc(a.docId);
+        mem__cutArgs = a;
+        mem__cutResult = null;
+        mem__cutError = null;
+        doc.suspendHistory(a.historyLabel || 'Memorial: tách nền', 'mem__cutInner()');
+        if (mem__cutError) throw mem__cutError;
+        if (!mem__cutResult) throw new Error('Không tách được nền.');
+        return mem__cutResult;
+    });
+}
+
 // Exports the whole document as currently visible (copy), long edge <= a.maxEdge, to a.path.
 function mem_exportDocument(a) {
     return mem__run(function () {
@@ -241,7 +314,8 @@ function mem_exportDocument(a) {
             if (copy.mode !== DocumentMode.RGB) copy.changeMode(ChangeMode.RGB);
             if (copy.bitsPerChannel !== BitsPerChannelType.EIGHT) copy.bitsPerChannel = BitsPerChannelType.EIGHT;
             var w = copy.width.as('px'), h = copy.height.as('px');
-            var scale = Math.min(1, a.maxEdge / Math.max(w, h));
+            // maxEdge 0 = keep the document's exact pixel size (the layout is exported as designed).
+            var scale = a.maxEdge ? Math.min(1, a.maxEdge / Math.max(w, h)) : 1;
             if (scale < 1) copy.resizeImage(UnitValue(Math.round(w * scale), 'px'), UnitValue(Math.round(h * scale), 'px'), null, ResampleMethod.BICUBIC);
             if (a.format === 'png') {
                 var png = new PNGSaveOptions();
@@ -254,10 +328,28 @@ function mem_exportDocument(a) {
                 jpg.matte = MatteType.WHITE;
                 copy.saveAs(new File(a.path), jpg, true, Extension.LOWERCASE);
             }
-            return { width: copy.width.as('px'), height: copy.height.as('px') };
+            var folder = '';
+            try { folder = doc.path.fsName; } catch (eP) { /* document never saved */ }
+            return { width: copy.width.as('px'), height: copy.height.as('px'), resolution: copy.resolution, folder: folder };
         } finally {
             copy.close(SaveOptions.DONOTSAVECHANGES);
             app.activeDocument = doc;
         }
+    });
+}
+
+// Saves a copy of the session document as PSD with every layer intact (the document itself is
+// left untouched and keeps its own file name).
+function mem_savePsdCopy(a) {
+    return mem__run(function () {
+        var doc = mem__selectDoc(a.docId);
+        var opts = new PhotoshopSaveOptions();
+        opts.layers = true;
+        opts.embedColorProfile = true;
+        opts.alphaChannels = true;
+        opts.annotations = true;
+        opts.spotColors = true;
+        doc.saveAs(new File(a.path), opts, true, Extension.LOWERCASE);
+        return { path: a.path };
     });
 }
