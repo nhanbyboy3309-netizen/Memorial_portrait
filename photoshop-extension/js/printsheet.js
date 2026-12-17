@@ -5,6 +5,7 @@
 //   - 3x4 / 4x6 / 5x5: the photo tiled over the sheet with cutting guides and a small footer.
 // Difference: the photo is fitted WITHOUT distortion (contain) so the Photoshop layout is kept
 // exactly; for a document of the size's own aspect ratio this is identical to Memorial.
+// The sheet is always A4 portrait; a landscape photo is rotated to portrait (rotateLandscape).
 (function () {
   'use strict';
 
@@ -28,6 +29,20 @@
     const s = Math.min(w / img.width, h / img.height);
     const dw = img.width * s, dh = img.height * s;
     ctx.drawImage(img, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+  }
+
+  // A landscape photo going into a portrait frame is turned 90° clockwise so it fills the frame
+  // (the A4 sheet itself is always portrait). Square frames (5x5) and portrait photos are untouched.
+  function orientFor(img, boxW, boxH, enabled) {
+    if (!enabled || !(img.width > img.height) || !(boxH > boxW)) return img;
+    const c = document.createElement('canvas');
+    c.width = img.height;
+    c.height = img.width;
+    const cx = c.getContext('2d');
+    cx.translate(c.width, 0);
+    cx.rotate(Math.PI / 2);
+    cx.drawImage(img, 0, 0);
+    return c;
   }
 
   function qrImageUrl(viewerUrl) {
@@ -94,16 +109,22 @@
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     const tile = TILE_MM[opts.size];
+    const autoRotate = opts.rotateLandscape !== false;
+    let rotated = false;
     if (!tile) {
       // 20x30: single photo centred on the sheet (as in Memorial: 200x300 mm on A4).
       const photoW = 200 * MM, photoH = 300 * MM;
       const photoX = (canvas.width - photoW) / 2;
       const photoY = (canvas.height - photoH) / 2;
-      drawContain(ctx, photo, photoX, photoY, photoW, photoH);
+      const img = orientFor(photo, photoW, photoH, autoRotate);
+      rotated = img !== photo;
+      drawContain(ctx, img, photoX, photoY, photoW, photoH);
       if (config.showPrintQrFooter !== false) drawIdentityRow(ctx, canvas, photoX, photoW, config, logo, qr);
     } else {
       const itemW = tile[0] * MM, itemH = tile[1] * MM;
       const gap = 2 * MM, margin = 10 * MM;
+      const img = orientFor(photo, itemW, itemH, autoRotate);
+      rotated = img !== photo;
       const cols = Math.floor((canvas.width - margin * 2 + gap) / (itemW + gap));
       const rows = Math.floor((canvas.height - margin * 2 + gap) / (itemH + gap));
       for (let r = 0; r < rows; r++) {
@@ -113,7 +134,7 @@
           ctx.strokeStyle = '#e2e8f0';
           ctx.lineWidth = 1;
           ctx.strokeRect(x, y, itemW, itemH);
-          drawContain(ctx, photo, x, y, itemW, itemH);
+          drawContain(ctx, img, x, y, itemW, itemH);
         }
       }
       ctx.fillStyle = '#000000';
@@ -122,7 +143,7 @@
       ctx.textBaseline = 'bottom';
       ctx.fillText(`${config.shopName || ''} - ${opts.size} - ${new Date().toLocaleString('vi-VN')}`, canvas.width / 2, canvas.height - 20);
     }
-    return { dataUrl: canvas.toDataURL('image/png'), qrLoaded: !!qr, width: canvas.width, height: canvas.height };
+    return { dataUrl: canvas.toDataURL('image/png'), qrLoaded: !!qr, rotated, width: canvas.width, height: canvas.height };
   }
 
   window.MemorialPrint = { buildSheet, qrImageUrl, DPI };

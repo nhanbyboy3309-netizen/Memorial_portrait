@@ -147,6 +147,7 @@ function saveOptions() {
   Object.assign(o, collectMatte(), {
     keyColor: $('keyColor').value, hideSource: $('hideSource').checked,
     actionSet: $('actionSet').value.trim(), actionName: $('actionName').value.trim(), keepMask: $('keepMask').checked,
+    rotateLandscape: $('rotateLandscape').checked,
   });
   store.set('options', o);
 }
@@ -155,7 +156,7 @@ function restoreOptions() {
   const o = store.get('options', null);
   if (!o) return;
   ['gender', 'age', 'background', 'keyColor'].forEach((id) => { if (o[id] !== undefined) $(id).value = o[id] || ''; });
-  ['isolateMainSubject', 'hideSource', 'keepMask'].forEach((id) => { if (typeof o[id] === 'boolean') $(id).checked = o[id]; });
+  ['isolateMainSubject', 'hideSource', 'keepMask', 'rotateLandscape'].forEach((id) => { if (typeof o[id] === 'boolean') $(id).checked = o[id]; });
   if (o.actionSet) $('actionSet').value = o.actionSet;
   if (o.actionName) $('actionName').value = o.actionName;
   if (!Array.from($('background').options).some((x) => x.value === $('background').value)) $('background').value = 'original';
@@ -833,6 +834,7 @@ async function onFinish() {
         const sheet = await window.MemorialPrint.buildSheet({
           photoDataUrl: readDataUrl(outPath, format === 'png' ? 'image/png' : 'image/jpeg'),
           size: $('photoSize').value,
+          rotateLandscape: $('rotateLandscape').checked,
           config: printCfg,
           qrUrl: await resolveImage(qrUrl),
         });
@@ -843,7 +845,8 @@ async function onFinish() {
         $('sheetPreview').classList.remove('hidden');
         setStatus('Đang mở trang in trong Photoshop...');
         await evalHost('mem_openPrintSheet', { path: sheetPath, dpi: window.MemorialPrint.DPI });
-        printNote = `\nĐã mở trang in A4 (300 DPI) trong Photoshop: File › Print để in.` +
+        printNote = `\nĐã mở trang in A4 dọc (300 DPI) trong Photoshop: File › Print để in.` +
+          (sheet.rotated ? ' Ảnh ngang đã được xoay thành dọc.' : '') +
           (sheet.qrLoaded ? '' : ' Chưa tải được mã QR (kiểm tra Internet) — trang in chưa có QR.');
       } catch (e) {
         printNote = `\nChưa ghép được trang in: ${e.message}`;
@@ -1037,7 +1040,7 @@ async function init() {
   $('openPrintAgain').addEventListener('click', openPrintAgain);
   $('background').addEventListener('change', () => { updateBackgroundUi(); saveOptions(); });
   ['age', 'clothing', 'lipstickColor', 'blushColor', 'hairColor', 'keyColor', 'hideSource',
-    'isolateMainSubject', 'subjectPrompt', 'customBackgroundColor', 'actionSet', 'actionName', 'keepMask']
+    'isolateMainSubject', 'subjectPrompt', 'customBackgroundColor', 'actionSet', 'actionName', 'keepMask', 'rotateLandscape']
     .forEach((id) => $(id).addEventListener('change', saveOptions));
   document.querySelectorAll('.tweak').forEach((el) => el.addEventListener('change', saveOptions));
   document.querySelectorAll('#genderSeg button').forEach((b) => b.addEventListener('click', () => {
