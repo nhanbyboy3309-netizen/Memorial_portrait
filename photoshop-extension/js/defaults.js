@@ -126,7 +126,7 @@ window.MEMORIAL_DEFAULTS = {
       "hex": "#f3f4f6"
     }
   ],
-  "googleScriptUrl": "https://script.google.com/macros/s/AKfycbzYupbe7DhcLUGPUUJ3VbkRkpMj1ioRyfn2LlPYwPt0t_VUao4Wl_XT8-vxbojU39Nl/exec",
+  "googleScriptUrl": "https://script.google.com/macros/s/AKfycbyu8Bth1lX3ZBsaC4a42LNo1zZNZKjcwU3XXwvWygkeDRElhK_rEu8oty6VTSsw19WU/exec",
   "shopName": "Photo Restoration",
   "logoUrl": "",
   "showPrintQrFooter": true,

@@ -7,7 +7,7 @@ window.MEMORIAL_CONFIG = {
   // Chỉ cần nếu máy chủ đặt PS_EXTENSION_TOKEN.
   accessToken: '',
   // Google Apps Script lưu ảnh (giống Admin › Google Apps Script URL của Memorial).
-  scriptUrl: 'https://script.google.com/macros/s/AKfycbzYupbe7DhcLUGPUUJ3VbkRkpMj1ioRyfn2LlPYwPt0t_VUao4Wl_XT8-vxbojU39Nl/exec',
+  scriptUrl: 'https://script.google.com/macros/s/AKfycbyu8Bth1lX3ZBsaC4a42LNo1zZNZKjcwU3XXwvWygkeDRElhK_rEu8oty6VTSsw19WU/exec',
   // Kênh cập nhật tự động (release/update.json trên nhánh main của repo GitHub).
   updateUrl: 'https://raw.githubusercontent.com/nhanbyboy3309-netizen/Memorial_portrait/main/release/update.json',
 };

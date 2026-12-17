@@ -402,3 +402,100 @@ function getConfig() {
   }
   return { success: false };
 }
+
+// ----------------------------- CHUYỂN ẢNH CŨ (base64) SANG DRIVE -----------------------------
+// Dành cho các dòng được lưu bởi script cũ: cột C (DataUrl) chứa nguyên chuỗi base64 rất lớn
+// (hàng chục triệu ký tự) nên quét mã không hiện được ảnh và làm Sheet chậm/hỏng.
+// Hàm sẽ: tải ảnh lên thư mục Drive -> thay cột C bằng link ảnh -> điền DriveLink + FileId.
+// KHÔNG xoá dòng nào, KHÔNG đổi ID (mã QR đã in vẫn dùng được). Ảnh nào lỗi thì bỏ qua và ghi log.
+//
+// CÁCH DÙNG (trong editor Apps Script):
+//   1) Chọn hàm previewPhotoMigration -> Chạy: chỉ liệt kê, không sửa gì. Xem kết quả ở "Nhật ký thực thi".
+//   2) Chọn hàm migratePhotosToDrive -> Chạy: chuyển thật. Nếu log báo "còn lại ... chạy lại" thì
+//      bấm Chạy thêm lần nữa (mỗi lần tối đa ~4,5 phút, ảnh đã chuyển sẽ được bỏ qua).
+var MIGRATE_TIME_BUDGET_MS = 270000;
+
+function previewPhotoMigration() { return migrateBase64Rows_(true); }
+function migratePhotosToDrive() { return migrateBase64Rows_(false); }
+
+function migrateBase64Rows_(dryRun) {
+  var started = new Date().getTime();
+  var sheet = getSpreadsheet().getSheetByName('Photos');
+  var last = sheet ? sheet.getLastRow() : 0;
+  var summary = { dryRun: !!dryRun, scanned: 0, alreadyOk: 0, toMigrate: 0, migrated: 0, failed: 0, unreadable: 0, remaining: 0, stoppedForTime: false };
+  if (last < 2) { Logger.log('Sheet Photos trống.'); return summary; }
+
+  for (var row = 2; row <= last; row++) {
+    if (new Date().getTime() - started > MIGRATE_TIME_BUDGET_MS) {
+      summary.stoppedForTime = true;
+      summary.remaining = last - row + 1;
+      break;
+    }
+    summary.scanned++;
+
+    var id = String(readCell(sheet, row, COL_ID));
+    var value;
+    try {
+      value = sheet.getRange(row, COL_URL).getValue();
+    } catch (readErr) {
+      summary.unreadable++;
+      Logger.log('Dòng ' + row + ' (' + id + '): KHÔNG ĐỌC ĐƯỢC ô ảnh (ô hỏng) — bỏ qua. Có thể xoá dòng này thủ công.');
+      continue;
+    }
+
+    if (typeof value !== 'string' || value.indexOf('data:') !== 0) { summary.alreadyOk++; continue; }
+
+    summary.toMigrate++;
+    var sizeMb = Math.round(value.length / 1048576 * 10) / 10;
+    if (dryRun) {
+      Logger.log('Sẽ chuyển: dòng ' + row + ' (' + id + '), ~' + sizeMb + 'M ký tự base64.');
+      continue;
+    }
+
+    var uploaded = null;
+    try {
+      uploaded = uploadDataUrlToDrive(value, id);
+    } catch (upErr) {
+      summary.failed++;
+      Logger.log('Dòng ' + row + ' (' + id + '): upload Drive lỗi — giữ nguyên dữ liệu cũ. ' + upErr);
+      continue;
+    }
+    value = null; // giải phóng bộ nhớ trước khi ghi Sheet
+
+    // Ghi lại trong khóa; tìm lại dòng theo ID vì vị trí có thể đã đổi nếu có ảnh vừa bị xoá.
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(30000)) {
+      trashDriveFile(uploaded.fileId, '');
+      summary.failed++;
+      Logger.log('Dòng ' + row + ' (' + id + '): máy chủ đang bận — thử lại ở lần chạy sau.');
+      continue;
+    }
+    try {
+      var current = findRowById(sheet, id);
+      if (current < 0) throw new Error('Dòng đã bị xoá trong lúc chuyển.');
+      sheet.getRange(current, COL_URL).setValue(uploaded.imageUrl);
+      sheet.getRange(current, COL_LINK, 1, 2).setValues([[uploaded.viewUrl, uploaded.fileId]]);
+      // Dọn luôn cột Settings nếu còn chứa base64 (vd: mask cọ tẩy mụn) hoặc quá dài.
+      try {
+        var settingsRaw = sheet.getRange(current, COL_SETTINGS).getValue();
+        if (typeof settingsRaw === 'string' && (settingsRaw.length > MAX_CELL_CHARS || settingsRaw.indexOf('data:') > -1)) {
+          sheet.getRange(current, COL_SETTINGS).setValue(safeSettingsJson(parseSettings(settingsRaw)));
+        }
+      } catch (settingsErr) {
+        sheet.getRange(current, COL_SETTINGS).setValue('{}');
+      }
+      summary.migrated++;
+      Logger.log('Đã chuyển: ' + id + ' (~' + sizeMb + 'M ký tự) -> ' + uploaded.viewUrl);
+    } catch (writeErr) {
+      trashDriveFile(uploaded.fileId, ''); // không để lại file mồ côi
+      summary.failed++;
+      Logger.log('Dòng ' + row + ' (' + id + '): không ghi được Sheet — ' + writeErr);
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
+  Logger.log('=== ' + (dryRun ? 'CHẠY THỬ (không sửa gì)' : 'KẾT QUẢ CHUYỂN ẢNH') + ' === ' + JSON.stringify(summary));
+  if (summary.stoppedForTime) Logger.log('Còn khoảng ' + summary.remaining + ' dòng chưa quét — hãy chạy lại hàm này để tiếp tục.');
+  return summary;
+}

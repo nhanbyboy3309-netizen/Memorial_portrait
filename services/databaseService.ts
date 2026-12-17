@@ -1,6 +1,6 @@
 
 import { SavedPhoto, AppConfig } from "../types";
-import { getConfig } from "./configService";
+import { getConfig, OLD_PHOTO_LOOKUP_URLS } from "./configService";
 
 const getScriptUrl = (overrideUrl?: string) => {
     if (overrideUrl && overrideUrl.trim() !== '') return overrideUrl.trim();
@@ -227,20 +227,36 @@ export const getPhotoById = async (id: string, overrideUrl?: string, skipRetry: 
         return localPhoto;
     }
 
-    // Otherwise check Google Apps Script
+    // Otherwise check Google Apps Script. A photo saved before the move to the current Sheet
+    // may be several MB (old rows hold the whole image), so allow the long transfer timeout.
+    const fetchFromScript = async (url?: string): Promise<SavedPhoto | null> => {
+        const result = await callAppsScript('getPhoto', { id }, url, SAVE_PHOTO_TIMEOUT_MS);
+        if (!(result && result.success && result.photo)) return null;
+        const photo = result.photo as SavedPhoto;
+        try {
+            photo.dataUrl = await toDataUrl(photo.dataUrl);
+        } catch (e) {
+            console.error('[databaseService] Failed to normalize photo URL to base64:', e);
+        }
+        // Cache locally for subsequent fast loads
+        savePhotoToServer(photo).catch(() => {});
+        return photo;
+    };
+
     const maxRetries = skipRetry ? 1 : 4;
     for (let i = 0; i < maxRetries; i++) {
-        const result = await callAppsScript('getPhoto', { id }, overrideUrl);
-        if (result && result.success && result.photo) {
-            const photo = result.photo as SavedPhoto;
-            try {
-                photo.dataUrl = await toDataUrl(photo.dataUrl);
-            } catch (e) {
-                console.error('[databaseService] Failed to normalize photo URL to base64:', e);
+        const photo = await fetchFromScript(overrideUrl);
+        if (photo) return photo;
+
+        // Photos saved before the move to the current Sheet still live in the old one: look there
+        // once, right after the first miss, so QR codes that were already printed keep working.
+        if (i === 0 && !skipRetry) {
+            const current = getScriptUrl(overrideUrl);
+            for (const oldUrl of OLD_PHOTO_LOOKUP_URLS) {
+                if (oldUrl === current) continue;
+                const old = await fetchFromScript(oldUrl);
+                if (old) return { ...old, id: old.id || id };
             }
-            // Cache locally for subsequent fast loads
-            savePhotoToServer(photo).catch(() => {});
-            return photo;
         }
 
         if (i < maxRetries - 1) {

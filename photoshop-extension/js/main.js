@@ -268,7 +268,16 @@ async function rawRequest(path, body) {
 }
 
 async function callAppsScript(action, payload, timeoutMs) {
-  const url = (settings.scriptUrl || (window.MEMORIAL_DEFAULTS || {}).googleScriptUrl || '').trim();
+  let url = (settings.scriptUrl || (window.MEMORIAL_DEFAULTS || {}).googleScriptUrl || '').trim();
+  // Deployment cũ (chạy script cũ, Sheet bị hỏng) -> dùng deployment hiện tại.
+  // Cả hai deployment đã thay thế (script cũ / Sheet cũ) -> dùng deployment hiện tại.
+  const REPLACED = [
+    'https://script.google.com/macros/s/AKfycbzYupbe7DhcLUGPUUJ3VbkRkpMj1ioRyfn2LlPYwPt0t_VUao4Wl_XT8-vxbojU39Nl/exec',
+    'https://script.google.com/macros/s/AKfycbzKEwBbRgsg5JHSt4ZBN96OxXLt3ZNq1G4NslgjcPM-0dmGwQ9PrTgIiwiXrbmJBsSZ/exec',
+  ];
+  if (REPLACED.indexOf(url) !== -1) {
+    url = 'https://script.google.com/macros/s/AKfycbyu8Bth1lX3ZBsaC4a42LNo1zZNZKjcwU3XXwvWygkeDRElhK_rEu8oty6VTSsw19WU/exec';
+  }
   if (!url) return { success: false, error: 'Thiếu Google Apps Script URL' };
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
