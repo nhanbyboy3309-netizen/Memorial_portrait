@@ -79,7 +79,7 @@ export const DEFAULT_CONFIG: AppConfig = {
 
   adminPassword: "admin",
   logoUrl: "",
-  googleScriptUrl: "https://script.google.com/macros/s/AKfycbzYupbe7DhcLUGPUUJ3VbkRkpMj1ioRyfn2LlPYwPt0t_VUao4Wl_XT8-vxbojU39Nl/exec",
+  googleScriptUrl: "https://script.google.com/macros/s/AKfycbyu8Bth1lX3ZBsaC4a42LNo1zZNZKjcwU3XXwvWygkeDRElhK_rEu8oty6VTSsw19WU/exec",
 
   customContentHtml: "<div class='text-center'><p><b>HƯỚNG DẪN</b></p><p>Hệ thống chuyên dụng phục hồi ảnh cũ, ảnh mờ, ảnh ố vàng.</p></div>",
   customContentBgColor: "#f1f5f9",
@@ -98,6 +98,25 @@ export const saveConfig = (config: AppConfig) => {
   updateFavicon(config.logoUrl);
 };
 
+// Các deployment Apps Script đã thay thế. Cả hai đều dùng chung một Google Sheet CŨ:
+//  - ...zYupbe...: chạy script cũ (ghi base64 thẳng vào Sheet, không lưu PNG lên Drive) và Sheet đã
+//    bị hỏng bởi các ô base64 quá lớn nên đọc/ghi qua URL này đều lỗi.
+//  - ...zKEw...: lưu PNG lên Drive nhưng chưa cấp mã MPddmmyyNNN. Vẫn đọc được.
+// Ai còn lưu một trong hai URL này trong cấu hình sẽ được chuyển sang URL mặc định hiện tại
+// (Sheet mới + script mới nhất), giống cách ID Photo Booth Pro chuyển deployment.
+export const LEGACY_GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzYupbe7DhcLUGPUUJ3VbkRkpMj1ioRyfn2LlPYwPt0t_VUao4Wl_XT8-vxbojU39Nl/exec";
+export const PREVIOUS_GOOGLE_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzKEwBbRgsg5JHSt4ZBN96OxXLt3ZNq1G4NslgjcPM-0dmGwQ9PrTgIiwiXrbmJBsSZ/exec";
+export const REPLACED_SCRIPT_URLS = [LEGACY_GOOGLE_SCRIPT_URL, PREVIOUS_GOOGLE_SCRIPT_URL];
+
+// Ảnh đã lưu TRƯỚC khi chuyển sang Sheet mới vẫn nằm ở Sheet cũ. Khi quét mã mà không thấy ảnh ở
+// URL hiện tại, trang xem ảnh tra thêm ở các URL này (chỉ đọc) để mã QR đã in vẫn hiện được ảnh.
+export const OLD_PHOTO_LOOKUP_URLS = [PREVIOUS_GOOGLE_SCRIPT_URL];
+
+export const normalizeScriptUrl = (url?: string): string => {
+  const trimmed = (url || '').trim();
+  return REPLACED_SCRIPT_URLS.includes(trimmed) ? DEFAULT_CONFIG.googleScriptUrl! : trimmed;
+};
+
 export const getConfig = (): AppConfig => {
   const saved = localStorage.getItem(CONFIG_KEY);
   let config = { ...DEFAULT_CONFIG };
@@ -105,8 +124,8 @@ export const getConfig = (): AppConfig => {
   if (saved) {
     try {
       const parsed = JSON.parse(saved);
-      config = { 
-        ...DEFAULT_CONFIG, 
+      config = {
+        ...DEFAULT_CONFIG,
         ...parsed,
         photoRules: {
             ...DEFAULT_CONFIG.photoRules,
@@ -114,6 +133,10 @@ export const getConfig = (): AppConfig => {
         }
       };
     } catch (e) {}
+  }
+
+  if (REPLACED_SCRIPT_URLS.includes((config.googleScriptUrl || '').trim())) {
+    config.googleScriptUrl = DEFAULT_CONFIG.googleScriptUrl;
   }
 
   return config;

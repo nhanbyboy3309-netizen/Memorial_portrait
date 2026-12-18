@@ -13,7 +13,7 @@
 import type express from "express";
 import type { GoogleGenAI } from "@google/genai";
 import crypto from "crypto";
-import { DEFAULT_CONFIG } from "../services/configService";
+import { DEFAULT_CONFIG, normalizeScriptUrl } from "../services/configService";
 import { AppConfig, PsAiOptions, PsBackgroundMode, PhotoSize } from "../types";
 import {
   KeyColorId, KEY_COLORS, decodeImage, encodePngDataUrl, keyOut, suggestKeyColor, normalizeMatte, MatteOptions, RgbaImage
@@ -49,11 +49,15 @@ const BACKGROUND_MODES: PsBackgroundMode[] = ["transparent", "original", "white"
 
 const clampPct = (v: unknown, max = 100) => (typeof v === "number" && isFinite(v) ? Math.min(Math.max(v, 0), max) : 0);
 const isHex = (v: unknown): v is string => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
+// The extension zip (and old admin settings) still carry the LEGACY deployment URL, which runs the
+// old script and no longer works; map it to the current default so nobody has to repackage/re-enter it.
 const scriptUrlFrom = (override?: unknown) =>
-  (typeof override === "string" && /^https:\/\//.test(override.trim()) ? override.trim() : "") ||
-  process.env.MEMORIAL_SCRIPT_URL ||
-  DEFAULT_CONFIG.googleScriptUrl ||
-  "";
+  normalizeScriptUrl(
+    (typeof override === "string" && /^https:\/\//.test(override.trim()) ? override.trim() : "") ||
+    process.env.MEMORIAL_SCRIPT_URL ||
+    DEFAULT_CONFIG.googleScriptUrl ||
+    ""
+  );
 
 async function callAppsScript(url: string, action: string, payload: Record<string, any>, timeoutMs: number): Promise<any> {
   const controller = new AbortController();
