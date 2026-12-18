@@ -117,6 +117,9 @@ Gỡ lỗi: khi panel đang mở, vào `http://localhost:8088` bằng Chrome (c�
   (`services/chromaKey.ts`) rồi trả PNG về extension.
 - Extension đặt PNG vào tài liệu (Place Embedded), co giãn giữ tỉ lệ vào đúng khung layer gốc, rasterize.
 - *Hoàn thành* gọi `POST /api/ps/sessions/:id/complete`; ảnh được lưu với `settings.origin = "photoshop"`.
+- Prompt AI: `/api/ps` dùng **y nguyên prompt của Memorial** (`server/memorialPrompt.ts`, cũng là prompt của
+  `/api/gemini/process`), nên hai chế độ gửi cùng một prompt. Mục Chủ thể (sửa tóc, áo…), lệnh tách nền
+  (CUT-OUT MODE) và *Mô tả tùy chỉnh* nằm trong phần SPECIAL INSTRUCTIONS của prompt đó.
 
 ### Chế độ tương thích (máy chủ Memorial chưa cập nhật)
 

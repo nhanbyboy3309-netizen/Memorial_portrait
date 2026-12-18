@@ -4,7 +4,8 @@
 //   POST /api/ps/sessions                "Tạo phiên": open a session for one Photoshop document
 //   GET  /api/ps/sessions/:id            session status
 //   POST /api/ps/sessions/:id/process    AI on the selected layer's pixels → image for a new layer
-//                                        (transparent cut-out, or a Memorial-style background)
+//                                        (transparent cut-out, or a Memorial-style background), using
+//                                        exactly the Memorial editor's prompt (server/memorialPrompt.ts)
 //   POST /api/ps/sessions/:id/complete   "Hoàn thành": save the finished document to Memorial
 //                                        (Apps Script/Drive + local store, MPddmmyyNNN ID)
 //
@@ -14,7 +15,8 @@ import type express from "express";
 import type { GoogleGenAI } from "@google/genai";
 import crypto from "crypto";
 import { DEFAULT_CONFIG, normalizeScriptUrl } from "../services/configService";
-import { AppConfig, PsAiOptions, PsBackgroundMode, PhotoSize } from "../types";
+import { AppConfig, BeautySettings, PsAiOptions, PsBackgroundMode, PhotoSize } from "../types";
+import { buildMemorialPrompt } from "./memorialPrompt";
 import {
   KeyColorId, KEY_COLORS, decodeImage, encodePngDataUrl, keyOut, suggestKeyColor, normalizeMatte, MatteOptions, RgbaImage
 } from "../services/chromaKey";
@@ -23,8 +25,6 @@ export interface PhotoshopRouteDeps {
   getAI: () => GoogleGenAI;
   generateImage: (ai: GoogleGenAI, model: string, parts: any[], imageConfig?: { aspectRatio?: string; imageSize?: string }) => Promise<string>;
   sendAiError: (res: express.Response, error: any) => void;
-  identityLock: string;
-  ageLabels: Record<string, string>;
   /** Stores a photo in the server's local store; issues a new MPddmmyyNNN ID when `id` is empty. */
   savePhotoLocally: (photo: { id?: string; dataUrl: string; timestamp: number; settings: any }) => string;
 }
@@ -161,7 +161,7 @@ export function registerPhotoshopRoutes(app: express.Express, deps: PhotoshopRou
     if (!session) return;
     if (session.status !== "active") return res.status(409).json({ error: "Phiên đã hoàn thành. Hãy tạo phiên mới." });
     try {
-      const { imageBase64, options, keyColor, matte, surl } = req.body || {};
+      const { imageBase64, options, keyColor, matte } = req.body || {};
       if (typeof imageBase64 !== "string" || !imageBase64) return res.status(400).json({ error: "Thiếu ảnh của layer." });
 
       let input;
@@ -176,8 +176,7 @@ export function registerPhotoshopRoutes(app: express.Express, deps: PhotoshopRou
       const key: KeyColorId | null = transparent
         ? (keyColor === "green" || keyColor === "magenta" || keyColor === "blue" ? keyColor : suggestKeyColor(input))
         : null;
-      const { config } = await loadConfig(surl);
-      const prompt = buildPrompt(o, key ? KEY_COLORS[key].hex : null, config, deps);
+      const prompt = buildPrompt(o, key ? KEY_COLORS[key].hex : null);
       const mime = /^data:(image\/[\w.+-]+);base64,/.exec(imageBase64)?.[1] || "image/png";
       const data = imageBase64.replace(/^data:image\/[\w.+-]+;base64,/, "");
 
@@ -309,90 +308,51 @@ function normalizeOptions(raw: any): PsAiOptions {
   };
 }
 
-const optionLabel = (list: { id: string; label: string; hex: string }[] | undefined, id: string) => {
-  const item = (list || []).find(x => x.id === id);
-  return item ? `${item.label} (${item.hex})` : id;
+// Subject tweaks are sent to Memorial's prompt as part of its SPECIAL INSTRUCTIONS block,
+// the same text the extension's compatibility mode sends.
+const SUBJECT_TWEAKS: Record<string, string> = {
+  hair_tidy: "Tidy stray and flyaway hairs while keeping exactly the same hairstyle, parting, length and hairline.",
+  clothes_neat: "Make the existing clothing look clean and neatly pressed without changing its design, colour or cut.",
+  even_light: "Even out harsh or one-sided lighting on the face and body into soft, frontal studio light, without changing any feature.",
+  posture_upright: "Level tilted shoulders and straighten the collar slightly so the portrait looks upright and formal; keep head pose, gaze and expression unchanged.",
 };
 
-function buildPrompt(o: PsAiOptions, keyHex: string | null, config: AppConfig, deps: PhotoshopRouteDeps): string {
-  const TWEAKS: Record<string, string> = {
-    hair_tidy: "Tidy stray and flyaway hairs while keeping exactly the same hairstyle, parting, length and hairline.",
-    clothes_neat: "Make the existing clothing look clean and neatly pressed (remove creases, stains and lint) without changing its design, colour or cut.",
-    even_light: "Even out harsh, uneven or one-sided lighting on the face and body into soft, frontal studio light, without changing any feature.",
-    posture_upright: "Level tilted shoulders and straighten the collar slightly so the portrait looks upright and formal; keep head pose, gaze and facial expression unchanged.",
-  };
+/**
+ * Maps the extension's options onto the Memorial editor's request (/api/gemini/process) and returns
+ * Memorial's own prompt (server/memorialPrompt.ts) — the Photoshop extension uses exactly the same
+ * prompt as the Memorial app, in both of its modes. A transparent cut-out puts the subject on a
+ * chroma-key colour via Memorial's custom background plus a CUT-OUT MODE note.
+ */
+export function buildPrompt(o: PsAiOptions, keyHex: string | null): string {
+  const beauty: BeautySettings = {
+    smoothSkin: o.smoothSkin, blemishIntensity: o.blemishIntensity,
+    restorationIntensity: o.restorationIntensity, colorizeIntensity: o.colorizeIntensity,
+    sharpenIntensity: o.sharpenIntensity,
+    skinToneType: "natural", skinToneIntensity: 0, lighting: 0, contrast: 0,
+    lipstickColor: o.lipstickColor || "none", lipstickIntensity: o.lipstickIntensity,
+    blushColor: o.blushColor || "none", blushIntensity: o.blushIntensity,
+    eyebrowIntensity: o.eyebrowIntensity, eyelashIntensity: o.eyelashIntensity,
+    contourIntensity: o.contourIntensity,
+    hairVolume: 50, hairColor: o.hairColor || "original", makeupStyle: "natural",
+    restorationGender: o.gender, restorationAge: o.age,
+    highlightIntensity: 0, shadowIntensity: 0, midtoneIntensity: 0,
+  } as BeautySettings;
 
-  const demographicHint = (o.gender || o.age)
-    ? `Subject reference: ${o.gender || "unspecified gender"}, ${deps.ageLabels[o.age || ""] || "unspecified age"}. Use this ONLY to keep reconstructed hair/clothing/skin tone period- and demographic-appropriate when repairing damaged or missing regions — never to alter visible facial features or true identity.`
-    : "";
-
-  const subjectEdits: string[] = o.subjectTweaks.map(t => TWEAKS[t]).filter(Boolean);
-  if (o.clothingPrompt?.trim()) {
-    subjectEdits.push(`Clothing: replace with "${o.clothingPrompt.trim()}" — edit strictly below the neck; must not alter neck, shoulders or posture.`);
-  }
-
-  // Makeup/beauty, scaled exactly like the Memorial editor's /api/gemini/process.
-  const beauty: string[] = [];
-  if (o.smoothSkin > 0 || o.blemishIntensity > 0) {
-    beauty.push(`Skin: smoothing ${o.smoothSkin}/100, blemish cleanup ${o.blemishIntensity}/100 — subtractive retouching only, natural and photographic: keep fine pores and natural colour variation, never plastic or airbrushed; keep identity marks (moles, scars).`);
-  }
-  if (o.lipstickColor !== "none" && o.lipstickIntensity > 0) beauty.push(`Lipstick: ${optionLabel(config.lipstickOptions, o.lipstickColor)} at ${o.lipstickIntensity}% — follow the existing lip shape exactly.`);
-  if (o.blushColor !== "none" && o.blushIntensity > 0) beauty.push(`Blush: ${optionLabel(config.blushOptions, o.blushColor)} at ${o.blushIntensity}% — subtle and natural.`);
-  if (o.eyebrowIntensity > 0) beauty.push(`Eyebrow definition ${Math.round(o.eyebrowIntensity * 0.3)}/30 — follow the existing brow shape.`);
-  if (o.eyelashIntensity > 0) beauty.push(`Eyelash density ${Math.round(o.eyelashIntensity * 0.25)}/25.`);
-  if (o.contourIntensity > 0) beauty.push(`Contour (shading only, no reshaping) ${Math.round(o.contourIntensity * 0.3)}/30.`);
-  if (o.hairColor && o.hairColor !== "original") beauty.push(`Hair colour: ${optionLabel(config.hairColorOptions, o.hairColor)} — recolour the existing hairstyle only, keep natural texture.`);
-
-  const subjectRule = o.isolateMainSubject
-    ? "The subject is the ONE main person (the largest / most central / sharpest face). Every other person, part of a person, object, furniture, text, stamp, date mark, frame, mount or paper border is background."
-    : "The subject is every person in the photo together with what they hold or wear. Everything else — scenery, furniture, text, stamps, frame, mount or paper border — is background.";
-
-  let backgroundStep: string;
+  const notes: string[] = o.subjectTweaks.map(t => SUBJECT_TWEAKS[t]).filter(Boolean);
   if (keyHex) {
-    backgroundStep = `STEP 4 — ISOLATE THE SUBJECT ON A CHROMA-KEY BACKGROUND (mandatory; it will be cut out to a transparent layer):
-- ${subjectRule}
-- Replace ALL background with ONE perfectly flat, uniform colour ${keyHex}. No gradient, shading, shadow, vignette, texture, noise, reflections or border — every background pixel must be exactly ${keyHex}.
-- Keep the subject complete: whole head and all hair (including fine strands and the hair silhouette), ears, neck, shoulders and all visible clothing. Clean, natural, anti-aliased edges; no outline, glow, halo or leftover old background around hair.
-- Never let ${keyHex} tint or reflect onto hair, skin or clothing, and do not use that colour anywhere on the subject.`;
-  } else if (o.background === "original") {
-    backgroundStep = `STEP 4 — BACKGROUND: keep the original background and scene; restore it together with the photo (clean damage, fading and noise) but do not replace or restyle it.${o.isolateMainSubject ? " Remove other people or partial people at the edges only if they clearly distract from the main person, filling the area with matching background." : ""}`;
-  } else {
-    const hex = o.background === "custom" && o.customBackgroundColor
-      ? o.customBackgroundColor
-      : (config.backgroundConfig || []).find(b => b.type === o.background)?.hexColor
-        || ({ white: "#ffffff", blue: "#2792ff", gray: "#d1d5db" } as Record<string, string>)[o.background] || "#ffffff";
-    backgroundStep = `STEP 4 — BACKGROUND (memorial portrait style):
-- ${subjectRule}
-- Replace the background with a flat, uniform studio colour ${hex}: no gradient, texture or noise; clean edge around hair and shoulders; no halo.`;
+    notes.push(`CUT-OUT MODE: ${o.isolateMainSubject
+      ? "the subject is the ONE main person (largest / most central face); every other person, object, text, stamp, frame or paper border is background."
+      : "the subject is every person together with what they hold or wear; everything else is background."} Replace the ENTIRE background with one perfectly flat pure ${keyHex} colour: no gradient, shadow, vignette, texture or border. Keep hair edges crisp and do not use ${keyHex}-like colours anywhere on the subject.`);
   }
+  if (o.subjectPrompt?.trim()) notes.push(o.subjectPrompt.trim());
 
-  const restoreSteps: string[] = [];
-  if (o.restorationIntensity > 0) restoreSteps.push(`Restoration ${o.restorationIntensity}/100: remove fading, yellowing, colour casts, film grain, scan noise, moiré and JPEG artifacts; recover tonal range and contrast.`);
-  if (o.repairDamage) restoreSteps.push("Repair physical damage: scratches, cracks, tears, creases/folds, dust, water and mould stains, missing or torn corners — reconstruct only what is missing, consistent with the surrounding detail.");
-  if (o.faceDetailIntensity > 0) restoreSteps.push(`Face detail ${o.faceDetailIntensity}/100: recover a sharp, natural, photographic face from blur (eyes, eyelids, lips, hairline) strictly within the existing geometry — no beautification beyond STEP 3, no new features, no "AI face".`);
-  if (o.colorizeIntensity > 0) restoreSteps.push(`Colorization ${o.colorizeIntensity}/100: ONLY if the source is grayscale/monochrome/sepia, colourise with natural, period-appropriate skin, hair and clothing colours; skip entirely if it is already in colour.`);
-  if (o.sharpenIntensity > 0) restoreSteps.push(`Sharpen ${o.sharpenIntensity}/100: skip if it would create halos or grainy artifacts on skin.`);
-
-  return `ROLE: Professional AI photo restorer and retoucher working on one Photoshop layer of a memorial / keepsake portrait (ảnh thờ, ảnh kỷ niệm). Priority 1 (never violate): preserve the subject's identity exactly. Priority 2: restore and edit the subject well — do not under-apply the requested edits out of excess caution.
-
-${deps.identityLock} If no person can be found, still restore the image and keep its main object as the subject.
-${demographicHint}
-
-STEP 1 — RESTORE (judge the image's real condition first; the intensities are a CEILING, not a target):
-${restoreSteps.length ? restoreSteps.map(e => `- ${e}`).join("\n") + "\n- Already clean, modern image → skip restoration/colorization/sharpening." : "- Not requested: keep the layer's tones, colours and detail exactly as they are (no restoration, colorization or sharpening)."}
-
-STEP 2 — SUBJECT EDITS (cosmetic only, never the geometry of the face):
-${subjectEdits.length ? subjectEdits.map(e => `- ${e}`).join("\n") : "- None. Keep the subject as restored."}
-${o.subjectPrompt?.trim() ? `- SPECIAL INSTRUCTIONS (user-provided) — perform ONLY if they do not violate the identity lock: "${o.subjectPrompt.trim()}"` : ""}
-
-STEP 3 — BEAUTY / MAKEUP (pixel-level colour and texture only; skip if the face is not clearly visible):
-${beauty.length ? beauty.map(e => `- ${e}`).join("\n") : "- None."}
-
-${backgroundStep}
-
-FRAMING: keep the subject's size, position and framing exactly as in the input — same canvas, same aspect ratio, no crop, no zoom, no re-centering — so the result lines up with the original layer.
-
-OUTPUT: one high-quality PNG image only — no text, no captions, no explanation.`;
+  return buildMemorialPrompt({
+    bgType: keyHex ? "custom" : o.background,
+    customColor: keyHex || (o.background === "custom" ? o.customBackgroundColor : undefined),
+    clothingPrompt: o.clothingPrompt?.trim() || undefined,
+    beauty,
+    customAiPrompt: notes.join(" ").trim() || undefined,
+  });
 }
 
 function buildPhotoSettings(size: string, sessionId: string) {
