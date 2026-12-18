@@ -49,6 +49,7 @@ textarea { height: 56px; }
 .slider input { width: 100%; }
 .check { display: flex; align-items: center; margin-top: 6px; }
 .check input { margin-right: 6px; }
+.check.sub { margin-left: 20px; font-size: 11px; opacity: .9; }
 
 .run { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.08); font-size: 10px; }
 .result { margin-top: 8px; padding: 8px; border-radius: 4px; background: rgba(45, 157, 120, 0.2); }

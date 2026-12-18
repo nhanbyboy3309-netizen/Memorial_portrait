@@ -12,7 +12,7 @@ chạy (thư mục gốc repo, có `GEMINI_API_KEY`).
 
 ### Cách nhanh: gói cài đặt `.zip` (khuyên dùng)
 
-Tải **[`release/MemorialAI-Photoshop-v1.3.0.zip`](../release/MemorialAI-Photoshop-v1.3.0.zip)**, giải nén, tắt Photoshop rồi:
+Tải **[`release/MemorialAI-Photoshop-v1.3.1.zip`](../release/MemorialAI-Photoshop-v1.3.1.zip)**, giải nén, tắt Photoshop rồi:
 
 - **Windows**: nhấp đúp `CAI-DAT-Windows.bat`
 - **macOS**: nhấp đúp `CAI-DAT-macOS.command` (lần đầu: chuột phải › *Open* nếu macOS chặn)
