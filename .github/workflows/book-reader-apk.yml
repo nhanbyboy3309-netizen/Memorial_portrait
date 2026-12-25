@@ -1,0 +1,85 @@
+# Build APK cho ứng dụng Đọc Sách (thư mục book-reader/).
+# - Mỗi lần đẩy code trong book-reader/: chạy kiểm tra + test, build APK, đính kèm
+#   vào trang Actions (mục "Artifacts" -> doc-sach-apk).
+# - Đẩy tag dạng reader-v1.0.0: tạo GitHub Release kèm file APK.
+name: Đọc Sách - build APK
+
+on:
+  push:
+    paths:
+      - 'book-reader/**'
+      - '.github/workflows/book-reader-apk.yml'
+    tags:
+      - 'reader-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: book-reader
+    env:
+      # Tuỳ chọn: khoá ký riêng (Settings > Secrets and variables > Actions).
+      KEYSTORE_BASE64: ${{ secrets.DOCSACH_KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.DOCSACH_KEYSTORE_PASSWORD }}
+      KEY_ALIAS: ${{ secrets.DOCSACH_KEY_ALIAS }}
+      KEY_PASSWORD: ${{ secrets.DOCSACH_KEY_PASSWORD }}
+      # Tuỳ chọn: Web client ID khác với mặc định trong lib/config.dart.
+      GOOGLE_SERVER_CLIENT_ID: ${{ vars.GOOGLE_SERVER_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.4
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+      - name: Khoá ký riêng (nếu đã cấu hình secrets)
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > android/private.keystore
+            {
+              echo "storeFile=private.keystore"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > android/key.properties
+            echo "Dùng khoá ký riêng."
+          else
+            echo "Dùng khoá ký dùng chung android/app/docsach-shared.keystore."
+          fi
+
+      - name: Build APK
+        run: |
+          EXTRA=""
+          if [ -n "$GOOGLE_SERVER_CLIENT_ID" ]; then
+            EXTRA="--dart-define=GOOGLE_SERVER_CLIENT_ID=$GOOGLE_SERVER_CLIENT_ID"
+          fi
+          flutter build apk --release $EXTRA
+          cp build/app/outputs/flutter-apk/app-release.apk build/DocSach.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: doc-sach-apk
+          path: book-reader/build/DocSach.apk
+
+      - name: GitHub Release
+        if: startsWith(github.ref, 'refs/tags/reader-v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: book-reader/build/DocSach.apk
+          name: Đọc Sách ${{ github.ref_name }}
