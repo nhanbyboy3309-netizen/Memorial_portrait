@@ -51,16 +51,20 @@ function idb_targetComposite() {
     } catch (e) { }
 }
 
+// ExtendScript can lose a value returned from inside try...finally: keep it in a variable
+// and return it after the finally block.
 function idb_px(fn) {
     idb_targetComposite();
     var oldUnits = app.preferences.rulerUnits;
     var oldDlg = app.displayDialogs;
     app.preferences.rulerUnits = Units.PIXELS;
     app.displayDialogs = DialogModes.NO;
-    try { return fn(); } finally {
+    var result;
+    try { result = fn(); } finally {
         app.preferences.rulerUnits = oldUnits;
         app.displayDialogs = oldDlg;
     }
+    return result;
 }
 
 function idb_ping() {
@@ -841,14 +845,16 @@ function idb_process(o) {
 // Flattened 8-bit RGB copy of a document, run through fn, then closed.
 function idb_withFlatCopy(src, fn) {
     var dup = src.duplicate('idbooth_copy', true);
+    var result;
     try {
         if (dup.bitsPerChannel !== BitsPerChannelType.EIGHT) dup.bitsPerChannel = BitsPerChannelType.EIGHT;
         if (dup.mode !== DocumentMode.RGB) dup.changeMode(ChangeMode.RGB);
-        return fn(dup);
+        result = fn(dup);
     } finally {
         dup.close(SaveOptions.DONOTSAVECHANGES);
         app.activeDocument = src;
     }
+    return result;
 }
 
 // Save the finished photo (active document) as PNG to path.
@@ -856,13 +862,15 @@ function idb_exportPng(path) {
     try {
         if (!app.documents.length) return 'ERR:NO_DOC';
         var src = app.activeDocument;
-        var size = idb_px(function () {
-            return idb_withFlatCopy(src, function (dup) {
+        var size = { w: 0, h: 0 };
+        idb_px(function () {
+            idb_withFlatCopy(src, function (dup) {
                 var opts = new PNGSaveOptions();
                 opts.compression = 6;
                 opts.interlaced = false;
                 dup.saveAs(new File(path), opts, true, Extension.LOWERCASE);
-                return { w: dup.width.as('px'), h: dup.height.as('px') };
+                size.w = dup.width.as('px');
+                size.h = dup.height.as('px');
             });
         });
         return idb_json({ ok: true, path: path, width: size.w, height: size.h });

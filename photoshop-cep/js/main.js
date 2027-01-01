@@ -1101,6 +1101,7 @@ async function upload(line, existingId) {
   const tmp = path.join(tmpDir(), 'export_' + Date.now() + '.png');
   setStatus('Đang xuất ảnh ' + label(line) + '…');
   const ex = await host('idb_exportPng', tmp);
+  if (!ex || !ex.width || !ex.height || !fs.existsSync(tmp)) throw new Error('Photoshop chưa xuất được ảnh. Bấm Hoàn tất lại.');
   const t = target(line.size);
   if (Math.abs(ex.width / ex.height - t.ratio) > 0.02) {
     throw new Error('Ảnh đang mở không đúng tỉ lệ ' + label(line) + ' (' + ex.width + '×' + ex.height + ' px). Hãy chọn đúng ảnh trong Photoshop.');
