@@ -1,8 +1,9 @@
-/* ID Booth - tự kiểm tra và cài bản mới từ GitHub Releases.
- * Bản phát hành: https://github.com/nhanbyboy3309-netizen/Memorial_portrait/releases
- * Mỗi bản có tệp đính kèm id-booth-cep-vX.Y.Z.zip (bên trong là thư mục photoshop-cep).
- * Panel so số phiên bản trong CSXS/manifest.xml với thẻ của bản mới nhất (vX.Y.Z), tải zip,
- * giải nén, chép đè vào thư mục extension đang chạy, nạp lại host.jsx và panel. */
+/* ID Booth - tự kiểm tra và cài bản mới từ GitHub.
+ * Nguồn 1 (chính): nhánh phát triển của repo. Panel đọc photoshop-cep/CSXS/manifest.xml trên nhánh;
+ *   số phiên bản lớn hơn bản đang chạy thì tải zip của cả nhánh và lấy thư mục photoshop-cep.
+ *   => chỉ cần đẩy code (đã tăng ExtensionBundleVersion) lên nhánh là các máy tự cập nhật.
+ * Nguồn 2 (phụ): GitHub Releases có tệp id-booth-cep-vX.Y.Z.zip.
+ * Cài: giải nén, chép đè vào thư mục extension đang chạy, nạp lại host.jsx và panel. */
 'use strict';
 
 (function () {
@@ -15,6 +16,10 @@
   const API = 'https://api.github.com/repos/' + REPO + '/releases/latest';
   const PAGE = 'https://github.com/' + REPO + '/releases/latest';
   const BUNDLE_ID = 'com.idphotobooth.booth.cep';
+  const BRANCH = 'claude/adobe-photoshop-extension-71f74f-50v5pc';
+  const RAW_MANIFEST = 'https://raw.githubusercontent.com/' + REPO + '/' + BRANCH + '/photoshop-cep/CSXS/manifest.xml';
+  const BRANCH_ZIP = 'https://codeload.github.com/' + REPO + '/zip/refs/heads/' + BRANCH;
+  const BRANCH_PAGE = 'https://github.com/' + REPO + '/tree/' + BRANCH + '/photoshop-cep';
 
   function extensionDir() {
     const cep = window.__adobe_cep__;
@@ -47,26 +52,54 @@
     return false;
   }
 
-  // { version, notes, zipUrl, page } của bản mới nhất, hoặc null nếu đang là bản mới nhất.
-  async function check() {
+  async function getWithTimeout(url, headers) {
     const ctrl = new AbortController();
     const t = setTimeout(() => ctrl.abort(), 15000);
-    let rel;
     try {
-      const res = await fetch(API, { signal: ctrl.signal, cache: 'no-store', headers: { Accept: 'application/vnd.github+json' } });
-      if (res.status === 404) return null; // chưa có bản phát hành nào
-      if (!res.ok) throw new Error('GitHub trả lỗi HTTP ' + res.status);
-      rel = await res.json();
+      return await fetch(url, { signal: ctrl.signal, cache: 'no-store', headers: headers || {} });
     } catch (e) {
       if (e.name === 'AbortError') throw new Error('Hết thời gian chờ GitHub.');
       throw e;
     } finally {
       clearTimeout(t);
     }
+  }
+
+  // Bản trên nhánh phát triển: { version, notes, zipUrl, page } hoặc null.
+  async function checkBranch() {
+    const res = await getWithTimeout(RAW_MANIFEST + '?t=' + Date.now());
+    if (!res.ok) throw new Error('GitHub trả lỗi HTTP ' + res.status);
+    const xml = await res.text();
+    const id = /ExtensionBundleId="([^"]+)"/.exec(xml);
+    const v = /ExtensionBundleVersion="([^"]+)"/.exec(xml);
+    if (!v || !id || id[1] !== BUNDLE_ID) return null;
+    return { version: v[1], notes: '', zipUrl: BRANCH_ZIP, page: BRANCH_PAGE };
+  }
+
+  // Bản trên GitHub Releases: { version, notes, zipUrl, page } hoặc null.
+  async function checkRelease() {
+    const res = await getWithTimeout(API, { Accept: 'application/vnd.github+json' });
+    if (res.status === 404) return null; // chưa có bản phát hành nào
+    if (!res.ok) throw new Error('GitHub trả lỗi HTTP ' + res.status);
+    const rel = await res.json();
     const version = String(rel.tag_name || '').replace(/^v/i, '');
     const asset = (rel.assets || []).find((a) => /^id-booth-cep.*\.zip$/i.test(a.name));
-    if (!version || !asset || !newer(version, current())) return null;
+    if (!version || !asset) return null;
     return { version, notes: String(rel.body || '').trim(), zipUrl: asset.browser_download_url, page: rel.html_url || PAGE };
+  }
+
+  // Bản mới nhất trong hai nguồn, hoặc null nếu đang dùng bản mới nhất.
+  async function check() {
+    const found = [];
+    let lastErr = null;
+    for (const f of [checkBranch, checkRelease]) {
+      try { const r = await f(); if (r) found.push(r); } catch (e) { lastErr = e; }
+    }
+    if (!found.length && lastErr) throw lastErr;
+    let best = null;
+    for (const r of found) if (!best || newer(r.version, best.version)) best = r;
+    if (!best || !newer(best.version, current())) return null;
+    return best;
   }
 
   function run(cmd, args) {
@@ -122,7 +155,7 @@
     const out = path.join(work, 'files');
     fs.mkdirSync(out, { recursive: true });
     await unzip(zip, out);
-    const root = findRoot(out, 3);
+    const root = findRoot(out, 4);
     if (!root) throw new Error('Bản cập nhật không đúng cấu trúc (thiếu CSXS/manifest.xml).');
     const m = manifestVersion(root);
     if (m.id !== BUNDLE_ID) throw new Error('Bản cập nhật không phải ID Booth (' + m.id + ').');

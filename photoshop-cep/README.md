@@ -86,9 +86,9 @@ Khung **🎨 Màu & ánh sáng / ✨ Làm đẹp da** hiện ra khi đang chỉn
 
 ## Tự cập nhật
 
-Panel tự kiểm tra bản mới trên [GitHub Releases](https://github.com/nhanbyboy3309-netizen/Memorial_portrait/releases) khi mở (tắt được trong ⚙ Cài đặt › Cập nhật). Có bản mới thì đầu panel hiện **⬇ Cập nhật**: panel tải tệp `id-booth-cep-vX.Y.Z.zip`, chép đè vào thư mục extension, nạp lại và báo đã cập nhật. Không ghi được (vd. cài trong Program Files) thì tải zip ở trang Releases và chạy lại `install-windows.bat`. Thay đổi cửa sổ chụp lớn hoặc manifest cần tắt và mở lại Photoshop.
+Panel tự kiểm tra bản mới trên GitHub khi mở (nhánh `claude/adobe-photoshop-extension-71f74f-50v5pc`, và cả [Releases](https://github.com/nhanbyboy3309-netizen/Memorial_portrait/releases) nếu có) (tắt được trong ⚙ Cài đặt › Cập nhật). Có bản mới thì đầu panel hiện **⬇ Cập nhật**: panel tải bản mới, chép đè vào thư mục extension, nạp lại và báo đã cập nhật. Không ghi được (vd. cài trong Program Files) thì tải zip ở trang Releases và chạy lại `install-windows.bat`. Thay đổi cửa sổ chụp lớn hoặc manifest cần tắt và mở lại Photoshop.
 
-Phát hành bản mới: tăng `ExtensionBundleVersion` trong `CSXS/manifest.xml`, nén thư mục `photoshop-cep` thành `id-booth-cep-vX.Y.Z.zip`, tạo Release có thẻ `vX.Y.Z` và đính kèm tệp zip.
+Phát hành bản mới: tăng `ExtensionBundleVersion` trong `CSXS/manifest.xml` rồi đẩy lên nhánh trên là đủ, không cần tạo Release. (Vẫn có thể tạo Release có thẻ `vX.Y.Z` kèm `id-booth-cep-vX.Y.Z.zip`; panel lấy bản có số lớn nhất.)
 
 ## Cài trên Windows
 
