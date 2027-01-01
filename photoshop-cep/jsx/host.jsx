@@ -891,49 +891,89 @@ function idb_withFlatCopy(src, fn) {
     return result;
 }
 
-// Save the finished photo (active document) as PNG to path.
+// Save a flattened PNG copy of the active document with Action Manager only
+// (no duplicate, no change of active document, no preference change).
+function idb_amSavePng(path) {
+    var png = new ActionDescriptor();
+    png.putEnumerated(charIDToTypeID('PGIT'), charIDToTypeID('PGIT'), charIDToTypeID('PGIN'));
+    png.putEnumerated(charIDToTypeID('PNGf'), charIDToTypeID('PNGf'), charIDToTypeID('PGAd'));
+    png.putInteger(charIDToTypeID('Cmpr'), 6);
+    var d = new ActionDescriptor();
+    d.putObject(charIDToTypeID('As  '), charIDToTypeID('PNGF'), png);
+    d.putPath(charIDToTypeID('In  '), new File(path));
+    d.putBoolean(charIDToTypeID('Cpy '), true);
+    executeAction(charIDToTypeID('save'), d, DialogModes.NO);
+}
+
+function idb_amSavePsd(path) {
+    var psd = new ActionDescriptor();
+    psd.putBoolean(stringIDToTypeID('maximizeCompatibility'), true);
+    var d = new ActionDescriptor();
+    d.putObject(charIDToTypeID('As  '), charIDToTypeID('Pht3'), psd);
+    d.putPath(charIDToTypeID('In  '), new File(path));
+    d.putBoolean(charIDToTypeID('Cpy '), true);
+    d.putBoolean(charIDToTypeID('AlpC'), true);
+    d.putBoolean(charIDToTypeID('LyrS'), true);
+    executeAction(charIDToTypeID('save'), d, DialogModes.NO);
+}
+
+function idb_busyHint(errs) {
+    return 'Photoshop dang o che do ban (dang dung cong cu, bien doi hoac hop thoai). ' +
+        'Bam vao Photoshop, nhan Enter roi Esc, sau do bam Hoan tat lai. Chi tiet: ' + errs.join(' | ');
+}
+
+// Save the finished photo (active document) as PNG to path. The panel reads the size from the file.
 function idb_exportPng(path) {
+    if (!app.documents.length) return 'ERR:NO_DOC';
+    var errs = [];
+    var out = new File(path);
+    idb_targetComposite();
+    // 1. Action Manager "save a copy" as PNG: flattens on save, touches nothing else.
     try {
-        if (!app.documents.length) return 'ERR:NO_DOC';
+        var doc = app.activeDocument;
+        var ok8 = true;
+        try { ok8 = doc.mode === DocumentMode.RGB && doc.bitsPerChannel === BitsPerChannelType.EIGHT; } catch (m) { ok8 = true; }
+        if (ok8) {
+            idb_amSavePng(path);
+            if (out.exists) return idb_json({ ok: true, path: out.fsName, method: 'am' });
+            errs.push('am: khong thay file');
+        } else errs.push('am: khong phai RGB 8-bit');
+    } catch (e1) { errs.push('am: ' + e1.message); }
+    // 2. Flattened 8-bit RGB duplicate, saved as PNG.
+    try {
         var src = app.activeDocument;
-        var size = { w: 0, h: 0 };
         var opts = new PNGSaveOptions();
         opts.compression = 6;
         opts.interlaced = false;
         idb_px(function () {
-            try {
-                idb_withFlatCopy(src, function (dup) {
-                    dup.saveAs(new File(path), opts, true, Extension.LOWERCASE);
-                    size.w = Math.round(dup.width.as('px'));
-                    size.h = Math.round(dup.height.as('px'));
-                });
-            } catch (eCopy) {
-                // Last resort: save a flattened PNG copy straight from the open document.
-                app.activeDocument = src;
-                if (src.mode !== DocumentMode.RGB) throw eCopy;
-                src.saveAs(new File(path), opts, true, Extension.LOWERCASE);
-                size.w = Math.round(src.width.as('px'));
-                size.h = Math.round(src.height.as('px'));
-            }
+            idb_withFlatCopy(src, function (dup) {
+                dup.saveAs(new File(path), opts, true, Extension.LOWERCASE);
+            });
         });
-        var out = new File(path);
-        if (!out.exists) return 'ERR:Photoshop khong ghi duoc file PNG: ' + out.fsName;
-        return idb_json({ ok: true, path: out.fsName, width: size.w, height: size.h });
-    } catch (e) { return idb_err(e); }
+        if (out.exists) return idb_json({ ok: true, path: out.fsName, method: 'copy' });
+        errs.push('copy: khong thay file');
+    } catch (e2) { errs.push('copy: ' + e2.message); }
+    return 'ERR:' + idb_busyHint(errs);
 }
 
 // Save the active document, with all its layers, as a PSD copy (the open document stays as it is).
 function idb_savePsd(path) {
+    if (!app.documents.length) return 'ERR:NO_DOC';
+    idb_targetComposite();
+    var errs = [];
     try {
-        if (!app.documents.length) return 'ERR:NO_DOC';
-        idb_targetComposite();
         var o = new PhotoshopSaveOptions();
         o.layers = true;
         o.embedColorProfile = true;
         o.alphaChannels = true;
         app.activeDocument.saveAs(new File(path), o, true, Extension.LOWERCASE);
         return idb_json({ ok: true, path: path });
-    } catch (e) { return idb_err(e); }
+    } catch (e1) { errs.push('dom: ' + e1.message); }
+    try {
+        idb_amSavePsd(path);
+        if (new File(path).exists) return idb_json({ ok: true, path: path, method: 'am' });
+    } catch (e2) { errs.push('am: ' + e2.message); }
+    return 'ERR:' + idb_busyHint(errs);
 }
 
 // ----------------------------- PRINT SHEET -----------------------------

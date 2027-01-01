@@ -161,6 +161,19 @@ function saveJson(key, value) {
 
 function persist() { saveJson(SETTINGS_KEY, settings); }
 
+// Kích thước ảnh PNG đọc từ phần đầu tệp (IHDR), hoặc null nếu không phải PNG.
+function pngSize(file) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    const b = NodeBuffer.alloc(24);
+    fs.readSync(fd, b, 0, 24, 0);
+    fs.closeSync(fd);
+    if (b.readUInt32BE(0) !== 0x89504e47) return null;
+    const w = b.readUInt32BE(16), h = b.readUInt32BE(20);
+    return w && h ? { w, h } : null;
+  } catch (e) { return null; }
+}
+
 function tmpDir() {
   const d = path.join(os.tmpdir(), 'idbooth');
   if (!fs.existsSync(d)) fs.mkdirSync(d, { recursive: true });
@@ -1101,10 +1114,13 @@ async function upload(line, existingId) {
   const tmp = path.join(tmpDir(), 'export_' + Date.now() + '.png');
   setStatus('Đang xuất ảnh ' + label(line) + '…');
   const ex = await host('idb_exportPng', tmp);
-  if (!ex || !ex.width || !ex.height || !fs.existsSync(tmp)) {
+  const dim = fs.existsSync(tmp) ? pngSize(tmp) : null;
+  if (!ex || !dim) {
     throw new Error('Photoshop chưa xuất được ảnh. Bấm Hoàn tất lại. [' +
       (typeof ex === 'string' ? ex.slice(0, 120) : JSON.stringify(ex || null)) + ' | ' + tmp + ' | có file: ' + fs.existsSync(tmp) + ']');
   }
+  ex.width = dim.w;
+  ex.height = dim.h;
   const t = target(line.size);
   if (Math.abs(ex.width / ex.height - t.ratio) > 0.02) {
     throw new Error('Ảnh đang mở không đúng tỉ lệ ' + label(line) + ' (' + ex.width + '×' + ex.height + ' px). Hãy chọn đúng ảnh trong Photoshop.');
