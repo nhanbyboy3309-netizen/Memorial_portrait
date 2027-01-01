@@ -34,7 +34,12 @@ function idb_json(v) {
 }
 
 function idb_err(e) {
-    return 'ERR:' + (e && e.message ? e.message : String(e)) + (e && e.line ? ' (line ' + e.line + ')' : '');
+    var where = '';
+    try {
+        var st = String($.stack || '').replace(/\s+/g, ' ');
+        if (st) where = ' [' + st.substr(Math.max(0, st.length - 160)) + ']';
+    } catch (x) { }
+    return 'ERR:' + (e && e.message ? e.message : String(e)) + (e && e.line ? ' (line ' + e.line + ')' : '') + where;
 }
 
 // Run fn with ruler units in pixels and no dialogs, restoring the user's preferences afterwards.
@@ -55,14 +60,15 @@ function idb_targetComposite() {
 // and return it after the finally block.
 function idb_px(fn) {
     idb_targetComposite();
-    var oldUnits = app.preferences.rulerUnits;
-    var oldDlg = app.displayDialogs;
-    app.preferences.rulerUnits = Units.PIXELS;
-    app.displayDialogs = DialogModes.NO;
+    // Some Photoshop installs refuse to change preferences ("General Photoshop error"):
+    // carry on with the current units instead of failing the whole step.
+    var oldUnits = null, oldDlg = null;
+    try { oldUnits = app.preferences.rulerUnits; app.preferences.rulerUnits = Units.PIXELS; } catch (e1) { oldUnits = null; }
+    try { oldDlg = app.displayDialogs; app.displayDialogs = DialogModes.NO; } catch (e2) { oldDlg = null; }
     var result;
     try { result = fn(); } finally {
-        app.preferences.rulerUnits = oldUnits;
-        app.displayDialogs = oldDlg;
+        try { if (oldUnits !== null) app.preferences.rulerUnits = oldUnits; } catch (e3) { }
+        try { if (oldDlg !== null) app.displayDialogs = oldDlg; } catch (e4) { }
     }
     return result;
 }
@@ -123,7 +129,8 @@ function idb_ratioRect(docW, docH, ratio, scale, cx, cy, maxW) {
 
 function idb_selectRect(doc, r) {
     var l = Math.round(r.left), t = Math.round(r.top), rt = Math.round(r.right), b = Math.round(r.bottom);
-    doc.selection.select([[l, t], [rt, t], [rt, b], [l, b]]);
+    var px = function (v) { return UnitValue(v, 'px'); };
+    doc.selection.select([[px(l), px(t)], [px(rt), px(t)], [px(rt), px(b)], [px(l), px(b)]]);
 }
 
 function idb_marqueeTool() {
@@ -869,11 +876,13 @@ function idb_exportPng(path) {
                 opts.compression = 6;
                 opts.interlaced = false;
                 dup.saveAs(new File(path), opts, true, Extension.LOWERCASE);
-                size.w = dup.width.as('px');
-                size.h = dup.height.as('px');
+                size.w = Math.round(dup.width.as('px'));
+                size.h = Math.round(dup.height.as('px'));
             });
         });
-        return idb_json({ ok: true, path: path, width: size.w, height: size.h });
+        var out = new File(path);
+        if (!out.exists) return 'ERR:Photoshop khong ghi duoc file PNG: ' + out.fsName;
+        return idb_json({ ok: true, path: out.fsName, width: size.w, height: size.h });
     } catch (e) { return idb_err(e); }
 }
 
