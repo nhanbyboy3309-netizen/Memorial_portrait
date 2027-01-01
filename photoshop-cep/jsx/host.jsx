@@ -850,8 +850,35 @@ function idb_process(o) {
 // ----------------------------- EXPORT -----------------------------
 
 // Flattened 8-bit RGB copy of a document, run through fn, then closed.
+// Some Photoshop installs refuse Document.duplicate(name, true) ("General Photoshop error"),
+// so try several ways to get a flattened copy.
+function idb_flatDuplicate(src) {
+    var errs = [];
+    try { if (src.quickMaskMode) src.quickMaskMode = false; } catch (q) { }
+    try { return src.duplicate('idbooth_copy', true); } catch (e1) { errs.push('merged: ' + e1.message); }
+    try {
+        app.activeDocument = src;
+        var d = new ActionDescriptor();
+        var r = new ActionReference();
+        r.putEnumerated(charIDToTypeID('Dcmn'), charIDToTypeID('Ordn'), charIDToTypeID('Trgt'));
+        d.putReference(charIDToTypeID('null'), r);
+        d.putString(charIDToTypeID('Nm  '), 'idbooth_copy');
+        executeAction(charIDToTypeID('Dplc'), d, DialogModes.NO);
+        var c1 = app.activeDocument;
+        if (c1 !== src) { c1.flatten(); return c1; }
+        errs.push('AM: no new document');
+    } catch (e2) { errs.push('AM: ' + e2.message); }
+    try {
+        app.activeDocument = src;
+        var c2 = src.duplicate('idbooth_copy');
+        try { c2.flatten(); } catch (f) { c2.mergeVisibleLayers(); }
+        return c2;
+    } catch (e3) { errs.push('full: ' + e3.message); }
+    throw new Error('Khong tao duoc ban sao anh (' + errs.join(' | ') + ')');
+}
+
 function idb_withFlatCopy(src, fn) {
-    var dup = src.duplicate('idbooth_copy', true);
+    var dup = idb_flatDuplicate(src);
     var result;
     try {
         if (dup.bitsPerChannel !== BitsPerChannelType.EIGHT) dup.bitsPerChannel = BitsPerChannelType.EIGHT;
@@ -870,15 +897,24 @@ function idb_exportPng(path) {
         if (!app.documents.length) return 'ERR:NO_DOC';
         var src = app.activeDocument;
         var size = { w: 0, h: 0 };
+        var opts = new PNGSaveOptions();
+        opts.compression = 6;
+        opts.interlaced = false;
         idb_px(function () {
-            idb_withFlatCopy(src, function (dup) {
-                var opts = new PNGSaveOptions();
-                opts.compression = 6;
-                opts.interlaced = false;
-                dup.saveAs(new File(path), opts, true, Extension.LOWERCASE);
-                size.w = Math.round(dup.width.as('px'));
-                size.h = Math.round(dup.height.as('px'));
-            });
+            try {
+                idb_withFlatCopy(src, function (dup) {
+                    dup.saveAs(new File(path), opts, true, Extension.LOWERCASE);
+                    size.w = Math.round(dup.width.as('px'));
+                    size.h = Math.round(dup.height.as('px'));
+                });
+            } catch (eCopy) {
+                // Last resort: save a flattened PNG copy straight from the open document.
+                app.activeDocument = src;
+                if (src.mode !== DocumentMode.RGB) throw eCopy;
+                src.saveAs(new File(path), opts, true, Extension.LOWERCASE);
+                size.w = Math.round(src.width.as('px'));
+                size.h = Math.round(src.height.as('px'));
+            }
         });
         var out = new File(path);
         if (!out.exists) return 'ERR:Photoshop khong ghi duoc file PNG: ' + out.fsName;
